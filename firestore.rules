@@ -1,0 +1,61 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function okText(d) { return d.text is string && d.text.size() > 0 && d.text.size() <= 1000; }
+    function req(a, b) { return /databases/$(database)/documents/friendRequests/$(a + '_' + b); }
+    function accepted(a, b) { return exists(req(a, b)) && get(req(a, b)).data.status == 'accepted'; }
+    function isFriend(a, b) { return accepted(a, b) || accepted(b, a); }
+
+    // 會員資料：登入的人都能看名字和頭像，只能改自己的
+    match /users/{uid} {
+      allow read: if signedIn();
+      allow create, update: if signedIn() && me() == uid
+        && request.resource.data.name is string && request.resource.data.name.size() <= 40
+        && request.resource.data.photo is string && request.resource.data.photo.size() <= 500
+        && (resource == null || request.resource.data.code == resource.data.code);
+    }
+
+    // 好友代碼 → 會員 id；只能新增、不能改
+    match /codes/{code} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.uid == me() && code.matches('^[A-Z0-9]{6}$');
+    }
+
+    // 好友邀請：文件 id 是「邀請人_被邀請人」
+    match /friendRequests/{id} {
+      allow get: if signedIn() && (resource == null || resource.data.from == me() || resource.data.to == me());
+      allow list: if signedIn() && (resource.data.from == me() || resource.data.to == me());
+      allow create: if signedIn() && request.resource.data.from == me()
+        && request.resource.data.to is string && request.resource.data.to != me()
+        && id == me() + '_' + request.resource.data.to
+        && request.resource.data.status == 'pending';
+      allow update: if signedIn() && resource.data.to == me() && resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status == 'accepted';
+      allow delete: if signedIn() && (resource.data.from == me() || resource.data.to == me());
+    }
+
+    // 好友私訊：只有兩個人、而且還是好友時才能讀寫
+    match /dms/{pair}/messages/{mid} {
+      function inPair() { return pair.split('_').size() == 2 && me() in pair.split('_'); }
+      function friendsNow() { return isFriend(pair.split('_')[0], pair.split('_')[1]); }
+      allow read: if signedIn() && inPair() && friendsNow();
+      allow create: if signedIn() && inPair() && friendsNow()
+        && request.resource.data.uid == me() && okText(request.resource.data)
+        && request.resource.data.createdAt == request.time;
+      allow delete: if signedIn() && resource.data.uid == me();
+    }
+
+    // 公開討論室
+    match /rooms/{room}/messages/{mid} {
+      function okRoom() { return room in ['lobby', 'strategy', 'footprint', 'newbie']; }
+      allow read: if signedIn() && okRoom();
+      allow create: if signedIn() && okRoom()
+        && request.resource.data.uid == me() && okText(request.resource.data)
+        && request.resource.data.createdAt == request.time;
+      allow delete: if signedIn() && resource.data.uid == me();
+    }
+  }
+}

@@ -1,0 +1,2092 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>GC 足跡實驗室</title>
+<link rel="stylesheet" href="css/common.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<style>
+/* 版面：上方資料列 → 左邊圖表（K 棒／footprint／指標／交易）＋右邊工作區（程式、回測結果、說明）。色調取自黃金：紙白底、金色重點、紅綠只表示買賣 */
+:root {
+  --bg: #f4f2ec; --panel: #fffdf8; --sunk: #f8f6f0; --ink: #1d2026; --muted: #6a665d; --line: #d9d3c6; --grid: #ebe6db;
+  --accent: #a8771f; --accent-soft: rgba(168,119,31,.14); --accent-va: rgba(168,119,31,.30);
+  --up: #1c9566; --down: #d1453b; --focus: #2b66c9; --warn: #b4560f;
+  --sell: 209,69,59; --buy: 28,149,102; --tp: 28,149,102; --sl: 209,69,59; --stopline: #a2342d;
+  --vwap: #6a4fc9; --lv-prev: #3a74bd; --lv-dev: #8a8e96; --lv-ib: #9a6b2f; --zone: rgba(168,119,31,.12);
+  --code-kw: #8c3fa8; --code-str: #1f7a4d; --code-num: #a05a12; --code-com: #8a857a; --code-def: #2457a6; --code-var: #1d2026;
+  --f-body: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #131519; --panel: #1a1d22; --sunk: #16181c; --ink: #e7e3da; --muted: #9c978c; --line: #343840; --grid: #23272d;
+  --accent: #d8a849; --accent-soft: rgba(216,168,73,.14); --accent-va: rgba(216,168,73,.26);
+  --up: #3cc28b; --down: #ef6a5f; --focus: #6aa1ff; --warn: #f0a050;
+  --sell: 239,106,95; --buy: 60,194,139; --tp: 60,194,139; --sl: 239,106,95; --stopline: #ff8f85;
+  --vwap: #a58cff; --lv-prev: #6c9fe0; --lv-dev: #858b96; --lv-ib: #c99a58; --zone: rgba(216,168,73,.10);
+  --code-kw: #d49af0; --code-str: #8fd6a8; --code-num: #f0b46e; --code-com: #7d796f; --code-def: #8fb6f2; --code-var: #e7e3da;
+  color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #131519; --panel: #1a1d22; --sunk: #16181c; --ink: #e7e3da; --muted: #9c978c; --line: #343840; --grid: #23272d;
+  --accent: #d8a849; --accent-soft: rgba(216,168,73,.14); --accent-va: rgba(216,168,73,.26);
+  --up: #3cc28b; --down: #ef6a5f; --focus: #6aa1ff; --warn: #f0a050;
+  --sell: 239,106,95; --buy: 60,194,139; --tp: 60,194,139; --sl: 239,106,95; --stopline: #ff8f85;
+  --vwap: #a58cff; --lv-prev: #6c9fe0; --lv-dev: #858b96; --lv-ib: #c99a58; --zone: rgba(216,168,73,.10);
+  --code-kw: #d49af0; --code-str: #8fd6a8; --code-num: #f0b46e; --code-com: #7d796f; --code-def: #8fb6f2; --code-var: #e7e3da;
+  color-scheme: dark }
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 14px; line-height: 1.5; margin: 0 }
+.app { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 12px 24px; display: grid; gap: 12px; max-width: 1800px; margin: 0 auto }
+button, select, input { font: inherit; font-size: 13px; color: var(--ink) }
+button, select { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; min-height: 32px; cursor: pointer }
+button:hover, select:hover { border-color: var(--muted) }
+button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent) }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--panel); font-weight: 700 }
+button.primary:hover { filter: brightness(1.06) }
+button:disabled { opacity: .5; cursor: default }
+button:focus-visible, select:focus-visible, input:focus-visible, canvas:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
+input[type=text] { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; min-height: 32px; min-width: 0 }
+.mono { font-family: var(--f-mono); font-variant-numeric: tabular-nums }
+.muted { color: var(--muted) }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+.sep { width: 1px; height: 22px; background: var(--line) }
+.lbl { color: var(--muted); font-size: 12px; letter-spacing: .05em }
+
+/* 頂列 */
+.top { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; justify-content: space-between }
+.brand { display: flex; align-items: center; gap: 10px }
+.mark { width: 34px; height: 34px; border-radius: 7px; background: var(--accent); color: var(--panel); display: grid; place-items: center;
+  font-family: var(--f-mono); font-weight: 600; font-size: 14px; letter-spacing: .02em }
+.brand h1 { font-size: 18px; margin: 0; letter-spacing: .04em; text-wrap: balance }
+.brand p { margin: 0; font-size: 12px; color: var(--muted) }
+.status { font-size: 12.5px; color: var(--muted) }
+.status b { color: var(--ink); font-weight: 500 }
+.status.err { color: var(--down) }
+
+/* 主區 */
+.main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 460px); gap: 12px; align-items: start }
+@media (max-width: 1080px) { .main { grid-template-columns: minmax(0, 1fr) } }
+.chartcol { display: grid; gap: 8px; min-width: 0 }
+.box { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden }
+#cv { display: block; width: 100%; height: calc(100vh - 210px); min-height: 420px; max-height: 1000px; touch-action: none; cursor: crosshair }
+#cv.drag { cursor: grabbing }
+.info { position: absolute; left: 10px; top: 7px; font-family: var(--f-mono); font-size: 11.5px; color: var(--muted); pointer-events: none;
+  white-space: nowrap; overflow: hidden; max-width: calc(100% - 90px) }
+.tip { position: absolute; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px;
+  font-size: 12px; line-height: 1.5; box-shadow: 0 4px 14px rgba(0,0,0,.14); max-width: 280px; white-space: pre-line; z-index: 3 }
+.empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 14px; pointer-events: none }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center }
+.chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--panel); border-radius: 999px;
+  padding: 2px 4px 2px 10px; font-size: 12.5px; min-height: 30px }
+.chip.off { opacity: .55 }
+.chip.bad { border-color: var(--down); color: var(--down) }
+.chip button { min-height: 24px; padding: 0 7px; border-radius: 999px; font-size: 12px; border-color: transparent; background: transparent }
+.chip button:hover { border-color: var(--line) }
+.hint { color: var(--muted); font-size: 12px }
+.rpbar { display: grid; gap: 8px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--accent); border-radius: 8px }
+.rptime { font-size: 12.5px; color: var(--ink) }
+.fld { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--muted) }
+.fld input { width: 64px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; min-height: 32px; font-family: var(--f-mono) }
+button.buy { background: var(--up); border-color: var(--up); color: var(--panel); font-weight: 700 }
+button.sell { background: var(--down); border-color: var(--down); color: var(--panel); font-weight: 700 }
+#posInfo { font-size: 12.5px }
+
+/* 右邊工作區 */
+.side { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; display: grid; grid-template-rows: auto 1fr; min-width: 0; overflow: hidden }
+.tabs { display: flex; border-bottom: 1px solid var(--line); background: var(--sunk) }
+.tabs button { border: 0; border-radius: 0; background: transparent; padding: 10px 14px; min-height: 40px; color: var(--muted); border-bottom: 2px solid transparent }
+.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 700 }
+.pane { padding: 12px; display: grid; gap: 10px; min-width: 0; align-content: start }
+.pane > * { min-width: 0 }
+.edhead { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px }
+.edhead select { width: 100%; min-width: 0 }
+.kind { white-space: nowrap; align-self: center; font-size: 11px; letter-spacing: .06em; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted) }
+.kind.ind { color: var(--accent); border-color: var(--accent) }
+.kind.str { color: var(--focus); border-color: var(--focus) }
+.edwrap { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; min-width: 0 }
+#code { width: 100%; height: 420px; font-family: var(--f-mono); font-size: 12.5px; border: 0; padding: 8px; background: var(--sunk); color: var(--ink); resize: vertical }
+.console { background: var(--sunk); border: 1px solid var(--line); border-radius: 6px; font-family: var(--f-mono); font-size: 12px; padding: 8px 10px;
+  max-height: 140px; overflow: auto; white-space: pre-wrap; min-height: 38px }
+.console .e { color: var(--down) } .console .ok { color: var(--up) }
+
+/* CodeMirror 5（樣式內嵌） */
+
+
+.CodeMirror {
+  
+  font-family: monospace;
+  height: 300px;
+  color: black;
+  direction: ltr;
+}
+
+
+
+.CodeMirror-lines {
+  padding: 4px 0; 
+}
+.CodeMirror pre.CodeMirror-line,
+.CodeMirror pre.CodeMirror-line-like {
+  padding: 0 4px; 
+}
+
+.CodeMirror-scrollbar-filler, .CodeMirror-gutter-filler {
+  background-color: white; 
+}
+
+
+
+.CodeMirror-gutters {
+  border-right: 1px solid #ddd;
+  background-color: #f7f7f7;
+  white-space: nowrap;
+}
+.CodeMirror-linenumbers {}
+.CodeMirror-linenumber {
+  padding: 0 3px 0 5px;
+  min-width: 20px;
+  text-align: right;
+  color: #999;
+  white-space: nowrap;
+}
+
+.CodeMirror-guttermarker { color: black; }
+.CodeMirror-guttermarker-subtle { color: #999; }
+
+
+
+.CodeMirror-cursor {
+  border-left: 1px solid black;
+  border-right: none;
+  width: 0;
+}
+
+.CodeMirror div.CodeMirror-secondarycursor {
+  border-left: 1px solid silver;
+}
+.cm-fat-cursor .CodeMirror-cursor {
+  width: auto;
+  border: 0 !important;
+  background: #7e7;
+}
+.cm-fat-cursor div.CodeMirror-cursors {
+  z-index: 1;
+}
+.cm-fat-cursor .CodeMirror-line::selection,
+.cm-fat-cursor .CodeMirror-line > span::selection, 
+.cm-fat-cursor .CodeMirror-line > span > span::selection { background: transparent; }
+.cm-fat-cursor .CodeMirror-line::-moz-selection,
+.cm-fat-cursor .CodeMirror-line > span::-moz-selection,
+.cm-fat-cursor .CodeMirror-line > span > span::-moz-selection { background: transparent; }
+.cm-fat-cursor { caret-color: transparent; }
+@-moz-keyframes blink {
+  0% {}
+  50% { background-color: transparent; }
+  100% {}
+}
+@-webkit-keyframes blink {
+  0% {}
+  50% { background-color: transparent; }
+  100% {}
+}
+@keyframes blink {
+  0% {}
+  50% { background-color: transparent; }
+  100% {}
+}
+
+
+.CodeMirror-overwrite .CodeMirror-cursor {}
+
+.cm-tab { display: inline-block; text-decoration: inherit; }
+
+.CodeMirror-rulers {
+  position: absolute;
+  left: 0; right: 0; top: -50px; bottom: 0;
+  overflow: hidden;
+}
+.CodeMirror-ruler {
+  border-left: 1px solid #ccc;
+  top: 0; bottom: 0;
+  position: absolute;
+}
+
+
+
+.cm-s-default .cm-header {color: blue;}
+.cm-s-default .cm-quote {color: #090;}
+.cm-negative {color: #d44;}
+.cm-positive {color: #292;}
+.cm-header, .cm-strong {font-weight: bold;}
+.cm-em {font-style: italic;}
+.cm-link {text-decoration: underline;}
+.cm-strikethrough {text-decoration: line-through;}
+
+.cm-s-default .cm-keyword {color: #708;}
+.cm-s-default .cm-atom {color: #219;}
+.cm-s-default .cm-number {color: #164;}
+.cm-s-default .cm-def {color: #00f;}
+.cm-s-default .cm-variable,
+.cm-s-default .cm-punctuation,
+.cm-s-default .cm-property,
+.cm-s-default .cm-operator {}
+.cm-s-default .cm-variable-2 {color: #05a;}
+.cm-s-default .cm-variable-3, .cm-s-default .cm-type {color: #085;}
+.cm-s-default .cm-comment {color: #a50;}
+.cm-s-default .cm-string {color: #a11;}
+.cm-s-default .cm-string-2 {color: #f50;}
+.cm-s-default .cm-meta {color: #555;}
+.cm-s-default .cm-qualifier {color: #555;}
+.cm-s-default .cm-builtin {color: #30a;}
+.cm-s-default .cm-bracket {color: #997;}
+.cm-s-default .cm-tag {color: #170;}
+.cm-s-default .cm-attribute {color: #00c;}
+.cm-s-default .cm-hr {color: #999;}
+.cm-s-default .cm-link {color: #00c;}
+
+.cm-s-default .cm-error {color: #f00;}
+.cm-invalidchar {color: #f00;}
+
+.CodeMirror-composing { border-bottom: 2px solid; }
+
+
+
+div.CodeMirror span.CodeMirror-matchingbracket {color: #0b0;}
+div.CodeMirror span.CodeMirror-nonmatchingbracket {color: #a22;}
+.CodeMirror-matchingtag { background: rgba(255, 150, 0, .3); }
+.CodeMirror-activeline-background {background: #e8f2ff;}
+
+
+
+
+
+.CodeMirror {
+  position: relative;
+  overflow: hidden;
+  background: white;
+}
+
+.CodeMirror-scroll {
+  overflow: scroll !important; 
+  
+  
+  margin-bottom: -50px; margin-right: -50px;
+  padding-bottom: 50px;
+  height: 100%;
+  outline: none; 
+  position: relative;
+  z-index: 0;
+}
+.CodeMirror-sizer {
+  position: relative;
+  border-right: 50px solid transparent;
+}
+
+
+.CodeMirror-vscrollbar, .CodeMirror-hscrollbar, .CodeMirror-scrollbar-filler, .CodeMirror-gutter-filler {
+  position: absolute;
+  z-index: 6;
+  display: none;
+  outline: none;
+}
+.CodeMirror-vscrollbar {
+  right: 0; top: 0;
+  overflow-x: hidden;
+  overflow-y: scroll;
+}
+.CodeMirror-hscrollbar {
+  bottom: 0; left: 0;
+  overflow-y: hidden;
+  overflow-x: scroll;
+}
+.CodeMirror-scrollbar-filler {
+  right: 0; bottom: 0;
+}
+.CodeMirror-gutter-filler {
+  left: 0; bottom: 0;
+}
+
+.CodeMirror-gutters {
+  position: absolute; left: 0; top: 0;
+  min-height: 100%;
+  z-index: 3;
+}
+.CodeMirror-gutter {
+  white-space: normal;
+  height: 100%;
+  display: inline-block;
+  vertical-align: top;
+  margin-bottom: -50px;
+}
+.CodeMirror-gutter-wrapper {
+  position: absolute;
+  z-index: 4;
+  background: none !important;
+  border: none !important;
+}
+.CodeMirror-gutter-background {
+  position: absolute;
+  top: 0; bottom: 0;
+  z-index: 4;
+}
+.CodeMirror-gutter-elt {
+  position: absolute;
+  cursor: default;
+  z-index: 4;
+}
+.CodeMirror-gutter-wrapper ::selection { background-color: transparent }
+.CodeMirror-gutter-wrapper ::-moz-selection { background-color: transparent }
+
+.CodeMirror-lines {
+  cursor: text;
+  min-height: 1px; 
+}
+.CodeMirror pre.CodeMirror-line,
+.CodeMirror pre.CodeMirror-line-like {
+  
+  -moz-border-radius: 0; -webkit-border-radius: 0; border-radius: 0;
+  border-width: 0;
+  background: transparent;
+  font-family: inherit;
+  font-size: inherit;
+  margin: 0;
+  white-space: pre;
+  word-wrap: normal;
+  line-height: inherit;
+  color: inherit;
+  z-index: 2;
+  position: relative;
+  overflow: visible;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-font-variant-ligatures: contextual;
+  font-variant-ligatures: contextual;
+}
+.CodeMirror-wrap pre.CodeMirror-line,
+.CodeMirror-wrap pre.CodeMirror-line-like {
+  word-wrap: break-word;
+  white-space: pre-wrap;
+  word-break: normal;
+}
+
+.CodeMirror-linebackground {
+  position: absolute;
+  left: 0; right: 0; top: 0; bottom: 0;
+  z-index: 0;
+}
+
+.CodeMirror-linewidget {
+  position: relative;
+  z-index: 2;
+  padding: 0.1px; 
+}
+
+.CodeMirror-widget {}
+
+.CodeMirror-rtl pre { direction: rtl; }
+
+.CodeMirror-code {
+  outline: none;
+}
+
+
+.CodeMirror-scroll,
+.CodeMirror-sizer,
+.CodeMirror-gutter,
+.CodeMirror-gutters,
+.CodeMirror-linenumber {
+  -moz-box-sizing: content-box;
+  box-sizing: content-box;
+}
+
+.CodeMirror-measure {
+  position: absolute;
+  width: 100%;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+.CodeMirror-cursor {
+  position: absolute;
+  pointer-events: none;
+}
+.CodeMirror-measure pre { position: static; }
+
+div.CodeMirror-cursors {
+  visibility: hidden;
+  position: relative;
+  z-index: 3;
+}
+div.CodeMirror-dragcursors {
+  visibility: visible;
+}
+
+.CodeMirror-focused div.CodeMirror-cursors {
+  visibility: visible;
+}
+
+.CodeMirror-selected { background: #d9d9d9; }
+.CodeMirror-focused .CodeMirror-selected { background: #d7d4f0; }
+.CodeMirror-crosshair { cursor: crosshair; }
+.CodeMirror-line::selection, .CodeMirror-line > span::selection, .CodeMirror-line > span > span::selection { background: #d7d4f0; }
+.CodeMirror-line::-moz-selection, .CodeMirror-line > span::-moz-selection, .CodeMirror-line > span > span::-moz-selection { background: #d7d4f0; }
+
+.cm-searching {
+  background-color: #ffa;
+  background-color: rgba(255, 255, 0, .4);
+}
+
+
+.cm-force-border { padding-right: .1px; }
+
+@media print {
+  
+  .CodeMirror div.CodeMirror-cursors {
+    visibility: hidden;
+  }
+}
+
+
+.cm-tab-wrap-hack:after { content: ''; }
+
+
+span.CodeMirror-selectedtext { background: none; }
+
+.CodeMirror { height: 440px; font-family: var(--f-mono); font-size: 12.5px; line-height: 1.55; background: var(--sunk); color: var(--code-var) }
+.CodeMirror-gutters { background: var(--sunk); border-right: 1px solid var(--line) }
+.CodeMirror-linenumber { color: var(--muted) }
+.CodeMirror-cursor { border-left: 1.5px solid var(--ink) }
+.CodeMirror-selected, .CodeMirror-focused .CodeMirror-selected { background: var(--accent-va) }
+.CodeMirror-matchingbracket { color: var(--accent) !important; font-weight: 700 }
+.cm-s-default .cm-keyword { color: var(--code-kw) } .cm-s-default .cm-string, .cm-s-default .cm-string-2 { color: var(--code-str) }
+.cm-s-default .cm-number { color: var(--code-num) } .cm-s-default .cm-comment { color: var(--code-com); font-style: italic }
+.cm-s-default .cm-def { color: var(--code-def) } .cm-s-default .cm-variable, .cm-s-default .cm-property, .cm-s-default .cm-variable-2 { color: var(--code-var) }
+.cm-s-default .cm-atom { color: var(--code-num) } .cm-s-default .cm-operator { color: var(--muted) }
+.CodeMirror .errline { background: rgba(var(--sell), .14) }
+
+/* 回測結果 */
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 6px; overflow: hidden }
+.stats div { background: var(--panel); padding: 8px 10px; display: grid; gap: 2px }
+.stats span { color: var(--muted); font-size: 11.5px; letter-spacing: .03em }
+.stats b { font-family: var(--f-mono); font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums }
+.pos { color: var(--up) } .neg { color: var(--down) } .be { color: var(--accent); font-weight: 700 }
+#eq { width: 100%; height: 150px; display: block; border: 1px solid var(--line); border-radius: 6px; background: var(--sunk) }
+h3 { margin: 4px 0 0; font-size: 13px; letter-spacing: .04em }
+.tablewrap { overflow: auto; max-height: 320px; border: 1px solid var(--line); border-radius: 6px }
+table { border-collapse: collapse; width: 100%; font-size: 12.5px; font-variant-numeric: tabular-nums }
+th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--grid); white-space: nowrap }
+th { color: var(--muted); font-weight: 500; font-size: 11.5px; position: sticky; top: 0; background: var(--panel) }
+tbody tr.click { cursor: pointer } tbody tr.click:hover { background: var(--accent-soft) }
+td.num, th.num { text-align: right; font-family: var(--f-mono) }
+.reasons { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px }
+.reasons span { border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px }
+
+/* 說明 */
+.doc { font-size: 13px; line-height: 1.65; max-width: 70ch }
+.doc h4 { margin: 12px 0 4px; font-size: 13.5px }
+.doc code { font-family: var(--f-mono); font-size: 12px; background: var(--sunk); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px }
+.doc pre { font-family: var(--f-mono); font-size: 12px; background: var(--sunk); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; overflow-x: auto; margin: 6px 0 }
+.doc dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 4px 0 }
+.doc dt { font-family: var(--f-mono); font-size: 12px; white-space: nowrap } .doc dd { margin: 0; color: var(--muted) }
+@media (max-width: 560px) { .doc dl { grid-template-columns: minmax(0, 1fr) } .doc dd { padding-bottom: 6px } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important } }
+</style>
+
+<div class="app">
+  <header class="top">
+    <div class="brand">
+      <div class="mark" aria-hidden="true">GC</div>
+      <div>
+        <h1>GC 足跡實驗室</h1>
+        <p>COMEX 黃金期貨・5 分 K・交易所逐筆真實主動買賣（Databento）</p>
+      </div>
+      <nav class="gnav" aria-label="網站" style="margin-left:8px">
+        <a href="index.html?tour=1">新手教學</a><a href="lab.html" aria-current="page">實驗室</a><a href="chat.html">討論室</a>
+      </nav>
+      <span id="meBox"></span>
+    </div>
+    <div class="row" role="group" aria-label="資料範圍">
+      <span class="lbl">資料</span>
+      <select id="mFrom" aria-label="起始月份"></select>
+      <span class="muted">到</span>
+      <select id="mTo" aria-label="結束月份"></select>
+      <button id="load" class="primary">載入</button>
+      <span id="status" class="status" role="status">準備中…</span>
+    </div>
+  </header>
+
+  <div class="main">
+    <div class="chartcol">
+      <div class="row" role="toolbar" aria-label="圖表">
+        <select id="tfSel" aria-label="K 棒週期"></select>
+        <select id="sessSel" aria-label="跳到交易日"></select>
+        <button id="prevS" aria-label="前一個交易日">‹</button><button id="nextS" aria-label="後一個交易日">›</button>
+        <span class="sep"></span>
+        <button id="tLV" aria-pressed="false">關卡</button>
+        <button id="tVW" aria-pressed="false">VWAP</button>
+        <button id="tTR" aria-pressed="true">交易</button>
+        <button id="tTZ" aria-pressed="false">美東時間</button>
+        <span class="sep"></span>
+        <button id="zin" aria-label="放大">＋</button><button id="zout" aria-label="縮小">－</button>
+        <button id="yfit" aria-pressed="true">價格自動</button>
+        <button id="fpBtn">看 footprint</button>
+        <select id="fpStyle" aria-label="footprint 樣式"><option value="bidask">賣｜買</option><option value="delta">delta 分布</option><option value="volume">成交量分布</option></select>
+        <span class="sep"></span>
+        <button id="rpBtn" aria-pressed="false">重播</button>
+      </div>
+      <div class="row" id="tfRow" hidden>
+        <label class="fld">自訂週期 <input type="number" id="tfIn" min="5" step="5" value="25"> 分（5 的倍數）</label>
+        <button id="tfOk" class="primary">套用</button><span id="tfMsg" class="hint neg"></span>
+      </div>
+      <div class="rpbar" id="rpBar" hidden>
+        <div class="row">
+          <button id="rpPlay" class="primary">▶ 播放</button>
+          <button id="rpStep">下一根 ›</button>
+          <select id="rpSpeed" aria-label="播放速度"><option value="0">每秒 1 根</option><option value="1">每秒 2 根</option><option value="2" selected>每秒 4 根</option><option value="3">每秒 8 根</option><option value="4">每秒 16 根</option></select>
+          <span class="mono rptime" id="rpTime"></span>
+          <button id="rpEnd">結束重播</button>
+        </div>
+        <div class="row">
+          <label class="fld">口數 <input type="number" id="qty" value="1" min="1" step="1"></label>
+          <label class="fld">止損 <input type="number" id="slT" value="20" min="0" step="1"> tick</label>
+          <label class="fld">停利 <input type="number" id="tpT" value="40" min="0" step="1"> tick</label>
+          <button id="bBuy" class="buy">市價買進</button><button id="bSell" class="sell">市價賣出</button>
+          <button id="bLimBuy">掛買單</button><button id="bLimSell">掛賣單</button><button id="bCancel">取消掛單</button>
+          <button id="bClose">平倉</button><button id="bBE">止損移到保本</button>
+        </div>
+        <div class="row"><span id="posInfo" class="mono"></span><span id="rpMsg" class="hint"></span></div>
+      </div>
+      <div class="box">
+        <canvas id="cv" tabindex="0" aria-label="K 棒、footprint、指標與交易圖"></canvas>
+        <div class="info" id="info"></div>
+        <div class="tip" id="tip" hidden></div>
+        <div class="empty" id="empty">載入資料中…</div>
+      </div>
+      <div class="chips" id="chips" aria-label="圖上的指標"></div>
+      <div class="hint">重播：按「重播」再點一根 K 棒當起點，之後的 K 棒會先藏起來；Shift＋→ 前進一根、空白鍵播放／暫停；掛單、止損、停利的線可以直接在圖上上下拖。・滾輪或雙指：左右縮放・拖曳：平移・在右邊價格軸上滾輪或上下拖曳：價格縮放・雙擊：價格回到自動・放大到每根夠寬會展開成 footprint（左主動賣・右主動買，每格合併幾個 tick 會自動調整）・← → 鍵：左右移動</div>
+    </div>
+
+    <aside class="side" aria-label="工作區">
+      <div class="tabs" role="tablist">
+        <button role="tab" id="tabCode" aria-selected="true" aria-controls="pCode">程式</button>
+        <button role="tab" id="tabRes" aria-selected="false" aria-controls="pRes">回測結果</button>
+        <button role="tab" id="tabDoc" aria-selected="false" aria-controls="pDoc">寫程式說明</button>
+      </div>
+
+      <section class="pane" id="pCode" role="tabpanel" aria-labelledby="tabCode">
+        <div class="edhead">
+          <select id="scriptSel" aria-label="選擇腳本"></select>
+          <span id="kind" class="kind">指標</span>
+        </div>
+        <div class="row">
+          <button id="run" class="primary">加到圖上</button>
+          <button id="save">儲存</button>
+          <button id="saveAs">另存新檔</button>
+          <button id="newInd">新增指標</button>
+          <button id="newStr">新增策略</button>
+          <button id="del">刪除</button>
+        </div>
+        <div class="row" id="nameRow" hidden>
+          <input type="text" id="newName" placeholder="新腳本名稱" aria-label="新腳本名稱">
+          <button id="nameOk" class="primary">確定</button><button id="nameCancel">取消</button>
+        </div>
+        <div class="edwrap"><textarea id="code" spellcheck="false" aria-label="程式碼"></textarea></div>
+        <div class="console" id="console" aria-live="polite"></div>
+        <div class="hint">Ctrl＋Enter：執行・Ctrl＋S：儲存。你寫的腳本只存在這台電腦的瀏覽器裡。</div>
+      </section>
+
+      <section class="pane" id="pRes" role="tabpanel" aria-labelledby="tabRes" hidden>
+        <div id="manBody" hidden>
+          <div class="row" style="justify-content:space-between"><b>重播手動交易</b><button id="mClear">清除重播交易</button></div>
+          <div class="stats" id="mStats"></div>
+          <canvas id="eqM" aria-label="重播交易資金曲線" style="width:100%;height:120px;display:block;border:1px solid var(--line);border-radius:6px;background:var(--sunk);margin-top:8px"></canvas>
+          <div class="reasons" id="mReasons" style="margin-top:8px"></div>
+          <div class="tablewrap" style="margin-top:8px"><table><thead><tr><th>進場</th><th>方向</th><th>標記</th><th class="num">進場價</th><th class="num">出場價</th><th>出場原因</th><th class="num">損益</th><th class="num">R</th></tr></thead><tbody id="mTlist"></tbody></table></div>
+          <hr style="border:0;border-top:1px solid var(--line);margin:14px 0 4px">
+        </div>
+        <div id="resEmpty" class="hint">還沒有策略回測。到「程式」選一個策略（例如「主版本策略」），按「執行回測」。</div>
+        <div id="resBody" hidden>
+          <div class="row" style="justify-content:space-between"><b id="resName"></b><span class="hint mono" id="resRange"></span></div>
+          <div class="stats" id="stats"></div>
+          <h3>資金曲線（每口 MGC，美元）</h3>
+          <canvas id="eq" aria-label="資金曲線"></canvas>
+          <div class="reasons" id="reasons"></div>
+          <h3>每月</h3>
+          <div class="tablewrap" style="max-height:200px"><table><thead><tr><th>月份</th><th class="num">筆數</th><th class="num">勝率</th><th class="num">損益</th></tr></thead><tbody id="monthly"></tbody></table></div>
+          <h3>每筆交易 <span class="hint">（點一下跳到圖上）</span></h3>
+          <div class="tablewrap"><table><thead><tr><th>進場</th><th>方向</th><th>標記</th><th class="num">進場價</th><th class="num">出場價</th><th>出場原因</th><th class="num">損益</th><th class="num">R</th></tr></thead><tbody id="tlist"></tbody></table></div>
+        </div>
+      </section>
+
+      <section class="pane doc" id="pDoc" role="tabpanel" aria-labelledby="tabDoc" hidden>
+        <p>腳本用 JavaScript 寫。分兩種：<b>指標</b>（在圖上畫東西）和<b>策略</b>（下單、回測）。腳本一次拿到載入範圍內的全部 K 棒，用陣列存取：第 <code>i</code> 根的收盤是 <code>bars.close[i]</code>。</p>
+
+        <h4>資料</h4>
+        <dl>
+          <dt>bars.length</dt><dd>K 棒數</dd>
+          <dt>bars.time[i]</dt><dd>開盤時間（Unix 秒）</dd>
+          <dt>bars.open／high／low／close[i]</dt><dd>價格</dd>
+          <dt>bars.volume[i]</dt><dd>成交量（口）</dd>
+          <dt>bars.delta[i]</dt><dd>主動買 − 主動賣</dd>
+          <dt>bars.cvd[i]</dt><dd>交易日內累積 delta</dd>
+          <dt>bars.vwap[i]</dt><dd>交易日內 VWAP</dd>
+          <dt>bars.session[i]</dt><dd>CME 交易日，例如 "2025-12-08"</dd>
+          <dt>levels.p_vah[i] …</dt><dd>10 個關卡在第 i 根的價位（沒有時是 NaN）：p_vah、p_val、p_poc、pdh、pdl、d_vah、d_val、d_poc、ib_high、ib_low。名稱清單在 <code>LEVELS</code>，中文名在 <code>LEVEL_NAMES</code></dd>
+          <dt>fp(i)</dt><dd>第 i 根的 footprint，每 1 tick 一格、由低到高：<code>{ low, high, rows: [{ price, sell, buy, total, delta }] }</code></dd>
+          <dt>fp.raw(i)</dt><dd>快速版：<code>{ k0, n, sell, buy, vol }</code>，k0 是最低那格的 tick 整數（價格 = k0 × 0.1）</dd>
+          <dt>TICK</dt><dd>0.1</dd>
+        </dl>
+
+        <h4>函式</h4>
+        <dl>
+          <dt>ta.sma(陣列, n)</dt><dd>簡單平均；另有 ta.ema、ta.highest、ta.lowest、ta.sum</dd>
+          <dt>ta.atr(bars, 14)</dt><dd>ATR</dd>
+          <dt>util.isFirstOfSession(i)</dt><dd>是不是交易日第一根；另有 util.isLastOfSession(i)</dd>
+          <dt>use("金框泡泡")</dt><dd>執行另一個指標，拿到它最後 <code>return</code> 的東西</dd>
+          <dt>log(…)</dt><dd>印在下面的訊息框</dd>
+        </dl>
+
+        <h4>指標：畫圖</h4>
+        <dl>
+          <dt>plot.line(名稱, 陣列, {color})</dt><dd>線；加 <code>pane: "lower"</code> 畫在下方副圖</dd>
+          <dt>plot.histogram(名稱, 陣列, {color, colorDown})</dt><dd>下方副圖的柱狀圖</dd>
+          <dt>plot.marker(i, 價格, {shape, color, size, tip})</dt><dd>shape：circle、up、down、diamond、square；tip 是滑鼠移上去的說明</dd>
+          <dt>plot.box(i, 低, 高, {color, to})</dt><dd>從第 i 根框到第 to 根（預設同一根）</dd>
+          <dt>plot.label(i, 價格, 文字, {color})</dt><dd>文字</dd>
+        </dl>
+<pre>// 例：收盤在 VWAP 之上畫綠點
+for (let i = 0; i &lt; bars.length; i++) {
+  if (bars.close[i] &gt; bars.vwap[i])
+    plot.marker(i, bars.low[i] - 0.5, { shape: "up", color: "#1c9566", size: 4 });
+}</pre>
+
+        <h4>策略：下單與回測</h4>
+        <p>寫一個 <code>function onBar(i)</code>，每根 K 棒收盤時會被呼叫。下單都在<b>下一根開盤</b>成交；止損和目標每根都會檢查（同一根兩個都碰到算止損）；交易日最後一根收盤自動平倉。</p>
+        <dl>
+          <dt>setup({cost, pointValue})</dt><dd>每筆成本（tick，預設 2）、每點價值（預設 10 美元 = 1 口 MGC）</dd>
+          <dt>buy(選項)／sell(選項)</dt><dd>做多／做空；手上有反向單會先平倉再反手，同方向不理會</dd>
+          <dt>選項 stop、target、tag</dt><dd>止損、目標價、標記文字</dd>
+          <dt>選項 onFill(成交價)</dt><dd>成交當下才決定止損和目標：回傳 <code>{stop, target}</code>，回傳 null 就取消</dd>
+          <dt>position()</dt><dd>目前部位：<code>{side, entry, stop, target, risk, entryIndex, data}</code>，沒有就是 null；data 可以存自己的東西</dd>
+          <dt>setStop(價格, 名稱)</dt><dd>移動止損；名稱會變成出場原因（例如「保本」）</dd>
+          <dt>setTarget(價格)</dt><dd>改目標</dd>
+          <dt>exitNext(原因)／exitNow(原因)</dt><dd>下一根開盤平倉／這根收盤平倉</dd>
+        </dl>
+<pre>setup({ cost: 2, pointValue: 10 });
+const bub = use("金框泡泡");
+function onBar(i) {
+  if (position()) return;
+  if (bub.dir[i] === 1) {               // 紅泡泡
+    const stop = bars.low[i] - TICK;
+    buy({ onFill: e =&gt; ({ stop, target: e + 2 * (e - stop) }) });
+  }
+}</pre>
+        <p class="hint">注意：腳本拿得到全部 K 棒，包括「未來」的。指標和策略只能用第 i 根（含）以前的資料，否則回測會好得不真實。</p>
+
+      </section>
+    </aside>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/javascript/javascript.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/matchbrackets.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/closebrackets.min.js"></script>
+<script>
+/* GC 足跡實驗室：資料、指標函式、腳本執行、回測引擎（瀏覽器和 node 都能用） */
+(function (root) {
+  "use strict";
+  const TICK = 0.1;
+  const LEVELS = ["p_vah", "p_val", "p_poc", "pdh", "pdl", "d_vah", "d_val", "d_poc", "ib_high", "ib_low"];
+  const LEVEL_NAMES = { p_vah: "前日 VAH", p_val: "前日 VAL", p_poc: "前日 POC", pdh: "PDH", pdl: "PDL",
+    d_vah: "今日 VAH", d_val: "今日 VAL", d_poc: "今日 POC", ib_high: "IBH", ib_low: "IBL" };
+
+  // ---------- 資料：把幾個月檔接成一份 ----------
+  function combine(months) {
+    let n = 0, nf = 0;
+    for (const m of months) { n += m.time.length; nf += m.fpSell.length; }
+    const f64 = () => new Float64Array(n);
+    const D = { n, time: f64(), open: f64(), high: f64(), low: f64(), close: f64(), volume: f64(), delta: f64(),
+      vwap: f64(), cvd: f64(), session: new Array(n), lv: {}, fpLo: new Int32Array(n), fpN: new Int32Array(n),
+      fpOff: new Int32Array(n), fpSell: new Int32Array(nf), fpBuy: new Int32Array(nf), fpVol: new Int32Array(nf) };
+    for (const k of LEVELS) D.lv[k] = f64();
+    let i = 0, f = 0;
+    for (const m of months) {
+      const L = m.time.length;
+      for (let j = 0; j < L; j++, i++) {
+        D.time[i] = m.time[j]; D.session[i] = m.session[j];
+        D.open[i] = m.open[j]; D.high[i] = m.high[j]; D.low[i] = m.low[j]; D.close[i] = m.close[j];
+        D.volume[i] = m.volume[j]; D.delta[i] = m.delta[j]; D.vwap[i] = m.vwap[j]; D.cvd[i] = m.cvd[j];
+        for (const k of LEVELS) { const v = m.lv[k][j]; D.lv[k][i] = v == null ? NaN : v; }
+        D.fpLo[i] = m.fpLo[j]; D.fpN[i] = m.fpN[j]; D.fpOff[i] = f; f += m.fpN[j];
+      }
+      D.fpSell.set(m.fpSell, D.fpOff[i - L]); D.fpBuy.set(m.fpBuy, D.fpOff[i - L]); D.fpVol.set(m.fpVol, D.fpOff[i - L]);
+    }
+    return D;
+  }
+
+  // ---------- 合併成大週期：mins = 5 的倍數，或 "D"（一個交易日一根）----------
+  // 每個交易日從第一根開始切，不跨交易日；footprint 直接把同價位的格子加起來
+  function aggregate(D, mins) {
+    if (mins === 5) return D;
+    const n = D.n, grp = new Int32Array(n);
+    let g = -1, start = 0, lastKey = null;
+    for (let i = 0; i < n; i++) {
+      const first = i === 0 || D.session[i] !== D.session[i - 1];
+      if (first) start = D.time[i];
+      const key = mins === "D" ? D.session[i] : D.session[i] + ":" + Math.floor((D.time[i] - start) / (mins * 60));
+      if (key !== lastKey) { g++; lastKey = key; }
+      grp[i] = g;
+    }
+    const m = g + 1, f64 = () => new Float64Array(m);
+    const A = { n: m, time: f64(), open: f64(), high: f64(), low: f64(), close: f64(), volume: f64(), delta: f64(), vwap: f64(), cvd: f64(),
+      session: new Array(m), lv: {}, fpLo: new Int32Array(m), fpN: new Int32Array(m), fpOff: new Int32Array(m) };
+    for (const k of LEVELS) A.lv[k] = f64();
+    const cells = [];
+    let i = 0, tot = 0;
+    for (let j = 0; j < m; j++) {
+      const i0 = i; while (i < n && grp[i] === j) i++; const i1 = i - 1;
+      A.time[j] = D.time[i0]; A.session[j] = D.session[i0]; A.open[j] = D.open[i0]; A.close[j] = D.close[i1];
+      let hi = -Infinity, lo = Infinity, v = 0, dl = 0, kl = Infinity, kh = -Infinity;
+      for (let q = i0; q <= i1; q++) { hi = Math.max(hi, D.high[q]); lo = Math.min(lo, D.low[q]); v += D.volume[q]; dl += D.delta[q];
+        if (D.fpN[q]) { kl = Math.min(kl, D.fpLo[q]); kh = Math.max(kh, D.fpLo[q] + D.fpN[q] - 1); } }
+      A.high[j] = hi; A.low[j] = lo; A.volume[j] = v; A.delta[j] = dl; A.vwap[j] = D.vwap[i1]; A.cvd[j] = D.cvd[i1];
+      for (const k of LEVELS) A.lv[k][j] = D.lv[k][i1];
+      if (kl === Infinity) { A.fpLo[j] = 0; A.fpN[j] = 0; A.fpOff[j] = tot; cells.push(null); continue; }
+      const nn = kh - kl + 1, s = new Int32Array(nn), b = new Int32Array(nn), vv = new Int32Array(nn);
+      for (let q = i0; q <= i1; q++) { const o = D.fpOff[q], k0 = D.fpLo[q] - kl;
+        for (let r = 0; r < D.fpN[q]; r++) { s[k0 + r] += D.fpSell[o + r]; b[k0 + r] += D.fpBuy[o + r]; vv[k0 + r] += D.fpVol[o + r]; } }
+      A.fpLo[j] = kl; A.fpN[j] = nn; A.fpOff[j] = tot; tot += nn; cells.push([s, b, vv]);
+    }
+    A.fpSell = new Int32Array(tot); A.fpBuy = new Int32Array(tot); A.fpVol = new Int32Array(tot);
+    for (let j = 0; j < m; j++) { const c = cells[j]; if (!c) continue; A.fpSell.set(c[0], A.fpOff[j]); A.fpBuy.set(c[1], A.fpOff[j]); A.fpVol.set(c[2], A.fpOff[j]); }
+    A.tf = mins;
+    return A;
+  }
+
+  // ---------- 指標函式（ta） ----------
+  const nanArr = n => new Float64Array(n).fill(NaN);
+  const ta = {
+    sma(src, len) { const n = src.length, out = nanArr(n); let s = 0, c = 0;   // 視窗內 len 個都有值才算（同 pandas rolling）
+      for (let i = 0; i < n; i++) { const v = src[i]; if (!isNaN(v)) { s += v; c++; }
+        if (i >= len) { const w = src[i - len]; if (!isNaN(w)) { s -= w; c--; } }
+        if (i >= len - 1 && c === len) out[i] = s / len; } return out; },
+    ema(src, len) { const n = src.length, out = nanArr(n), a = 2 / (len + 1); let e = NaN;
+      for (let i = 0; i < n; i++) { const v = src[i]; if (isNaN(v)) continue; e = isNaN(e) ? v : a * v + (1 - a) * e; out[i] = e; } return out; },
+    tr(bars) { const n = bars.length, out = nanArr(n);
+      for (let i = 0; i < n; i++) { const h = bars.high[i], l = bars.low[i];
+        if (i === 0) { out[i] = h - l; continue; } const pc = bars.close[i - 1];
+        out[i] = Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)); }
+      out[0] = NaN; return out; },
+    atr(bars, len = 14) { return ta.sma(ta.tr(bars), len); },
+    highest(src, len) { const n = src.length, out = nanArr(n); for (let i = len - 1; i < n; i++) { let m = -Infinity; for (let j = i - len + 1; j <= i; j++) m = Math.max(m, src[j]); out[i] = m; } return out; },
+    lowest(src, len) { const n = src.length, out = nanArr(n); for (let i = len - 1; i < n; i++) { let m = Infinity; for (let j = i - len + 1; j <= i; j++) m = Math.min(m, src[j]); out[i] = m; } return out; },
+    sum(src, len) { const n = src.length, out = nanArr(n); let s = 0; for (let i = 0; i < n; i++) { s += src[i]; if (i >= len) s -= src[i - len]; if (i >= len - 1) out[i] = s; } return out; },
+    crossover(a, b, i) { return i > 0 && a[i - 1] <= b[i - 1] && a[i] > b[i]; },
+    crossunder(a, b, i) { return i > 0 && a[i - 1] >= b[i - 1] && a[i] < b[i]; },
+  };
+
+  // ---------- 給腳本用的資料介面 ----------
+  function makeBars(D) {
+    const bars = { length: D.n, time: D.time, open: D.open, high: D.high, low: D.low, close: D.close, volume: D.volume,
+      delta: D.delta, vwap: D.vwap, cvd: D.cvd, session: D.session };
+    return bars;
+  }
+  function makeFootprint(D) {
+    // fp(i)：這根 K 棒每 1 tick 一格，由低到高
+    function fp(i) {
+      const n = D.fpN[i], o = D.fpOff[i], k0 = D.fpLo[i], rows = new Array(n);
+      for (let j = 0; j < n; j++) { const s = D.fpSell[o + j], b = D.fpBuy[o + j];
+        rows[j] = { price: (k0 + j) / 10, sell: s, buy: b, total: D.fpVol[o + j], delta: b - s }; }
+      return { low: k0 / 10, high: (k0 + n - 1) / 10, count: n, rows };
+    }
+    // fp.raw(i)：不建立物件的快速版（k0 = 最低那格的 tick 整數；sell／buy = 主動賣／買；vol = 總量，含沒有主動方的成交）
+    fp.raw = i => { const o = D.fpOff[i], n = D.fpN[i]; return { k0: D.fpLo[i], n, sell: D.fpSell.subarray(o, o + n), buy: D.fpBuy.subarray(o, o + n), vol: D.fpVol.subarray(o, o + n) }; };
+    return fp;
+  }
+
+  // ---------- 繪圖輸出 ----------
+  function makePlot() {
+    const out = { lines: [], markers: [], boxes: [], labels: [], hists: [] };
+    const plot = {
+      line(name, values, o = {}) { out.lines.push({ name, values, color: o.color, width: o.width || 1.5, dash: o.dash || null, pane: o.pane || "main", step: !!o.step }); },
+      histogram(name, values, o = {}) { out.hists.push({ name, values, color: o.color, colorDown: o.colorDown, pane: "lower" }); },
+      marker(i, price, o = {}) { out.markers.push({ i, price, shape: o.shape || "circle", color: o.color, size: o.size || 6, fill: o.fill !== false, text: o.text || "", tip: o.tip || "" }); },
+      box(i, lo, hi, o = {}) { out.boxes.push({ i, i2: o.to ?? i, lo, hi, color: o.color, fill: o.fill, width: o.width || 2 }); },
+      label(i, price, text, o = {}) { out.labels.push({ i, price, text, color: o.color, above: o.above !== false }); },
+    };
+    return { plot, out };
+  }
+
+  // ---------- 執行腳本 ----------
+  // ctx：{ D, library: {名稱: 程式碼}, cache: Map, logs: [] }
+  function compile(code, params) {
+    // eslint-disable-next-line no-new-func
+    return new Function(...params, '"use strict";\n' + code + "\n;return { __wrap: true, __onBar: (typeof onBar === 'function' ? onBar : null) };");
+  }
+  function common(ctx, extra) {
+    const D = ctx.D;
+    const bars = ctx.bars || (ctx.bars = makeBars(D));
+    const fp = ctx.fp || (ctx.fp = makeFootprint(D));
+    const levels = D.lv;
+    const log = (...a) => ctx.logs.push(a.map(x => typeof x === "object" ? JSON.stringify(x) : String(x)).join(" "));
+    const use = name => runIndicator(ctx, name, ctx.library[name]).value;
+    const util = {
+      isFirstOfSession: i => i === 0 || D.session[i] !== D.session[i - 1],
+      isLastOfSession: i => i === D.n - 1 || D.session[i + 1] !== D.session[i],
+      priceToTick: p => Math.round(p / TICK), tickToPrice: k => Math.round(k) / 10,
+    };
+    return Object.assign({ bars, fp, levels, LEVELS, LEVEL_NAMES, TICK, ta, log, use, util, Math }, extra);
+  }
+
+  function runIndicator(ctx, name, code) {
+    if (ctx.cache.has(name)) return ctx.cache.get(name);
+    if (code == null) throw new Error(`找不到指標「${name}」`);
+    ctx.cache.set(name, { value: undefined, out: null, pending: true });
+    const { plot, out } = makePlot();
+    const env = common(ctx, { plot });
+    const keys = Object.keys(env);
+    const r = compile(code, keys)(...keys.map(k => env[k]));
+    const res = { value: r && r.__wrap ? undefined : r, out };
+    ctx.cache.set(name, res);
+    return res;
+  }
+
+  // ---------- 回測引擎 ----------
+  function runStrategy(ctx, code) {
+    const D = ctx.D, n = D.n;
+    const cfg = { cost: 2, pointValue: 10, flatAtSessionEnd: true };
+    const { plot, out } = makePlot();
+    let pos = null, pending = null, cur = -1;
+    const trades = [];
+    const broker = {
+      setup(o) { Object.assign(cfg, o); },
+      get position() { return pos; },
+      buy(o = {}) { pending = { side: 1, i: cur, o }; },
+      sell(o = {}) { pending = { side: -1, i: cur, o }; },
+      exitNext(reason = "出場") { pending = { side: 0, i: cur, o: { reason } }; },
+      exitNow(reason = "出場") { if (pos) closePos(cur, D.close[cur], reason); },
+      setStop(price, label) { if (pos) { pos.stop = price; if (label) pos.stopLabel = label; } },
+      setTarget(price, label) { if (pos) { pos.target = price; if (label) pos.targetLabel = label; } },
+    };
+    const env = common(ctx, { plot, broker, setup: broker.setup, buy: broker.buy, sell: broker.sell,
+      exitNext: broker.exitNext, exitNow: broker.exitNow, setStop: broker.setStop, setTarget: broker.setTarget,
+      position: () => pos });
+    const keys = Object.keys(env);
+    const r = compile(code, keys)(...keys.map(k => env[k]));
+    const onBar = r.__onBar;
+    if (!onBar) throw new Error("策略腳本要寫一個 function onBar(i) { ... }");
+
+    function closePos(i, px, reason) {
+      const pnlPt = pos.side * (px - pos.entry) - cfg.cost * TICK;
+      trades.push({ side: pos.side, entryIndex: pos.entryIndex, exitIndex: i, entry: pos.entry, exit: px, stop0: pos.stop0,
+        target0: pos.target0, reason, pnlPt, pnl: pnlPt * cfg.pointValue, R: pos.risk ? pnlPt / pos.risk : NaN,
+        tag: pos.tag, stopPath: pos.stopPath.concat([[i, pos.stop]]), info: pos.info, viaReverse: pos.viaReverse });
+      pos = null;
+    }
+    function openPos(i, ord) {
+      const entry = D.open[i];
+      let stop = ord.o.stop ?? null, target = ord.o.target ?? null, info = ord.o.info ?? null;
+      if (typeof ord.o.onFill === "function") {
+        const f = ord.o.onFill(entry, i);
+        if (!f) return;
+        stop = f.stop ?? stop; target = f.target ?? target; info = f.info ?? info;
+        ord.o.stopLabel = f.stopLabel ?? ord.o.stopLabel; ord.o.targetLabel = f.targetLabel ?? ord.o.targetLabel;
+      }
+      pos = { side: ord.side, entry, entryIndex: i, stop, target, stop0: stop, target0: target, tag: ord.o.tag || "",
+        risk: stop != null ? Math.abs(entry - stop) : null, stopLabel: ord.o.stopLabel || null, targetLabel: ord.o.targetLabel || null,
+        stopPath: [], data: {}, info, viaReverse: !!ord.viaReverse };
+    }
+    for (let i = 0; i < n; i++) {
+      cur = i;
+      if (pending) {
+        const ord = pending; pending = null;
+        if (D.session[ord.i] === D.session[i] && ord.i === i - 1) {
+          if (ord.side === 0) { if (pos) closePos(i, D.open[i], ord.o.reason); }
+          else if (pos && pos.side === -ord.side) { closePos(i, D.open[i], "反轉平倉"); ord.viaReverse = true; openPos(i, ord); }
+          else if (!pos) openPos(i, ord);
+        }
+      }
+      if (pos) {
+        pos.stopPath.push([i, pos.stop]);
+        const s = pos.side;
+        if (pos.stop != null && (s === 1 ? D.low[i] <= pos.stop : D.high[i] >= pos.stop)) {
+          const gap = s === 1 ? D.open[i] < pos.stop : D.open[i] > pos.stop;
+          closePos(i, gap && i > pos.entryIndex ? D.open[i] : pos.stop, pos.stopLabel || "止損");
+        } else if (pos.target != null && (s === 1 ? D.high[i] >= pos.target : D.low[i] <= pos.target)) {
+          closePos(i, pos.target, pos.targetLabel || "目標");
+        }
+      }
+      onBar(i);
+      const last = i === n - 1 || D.session[i + 1] !== D.session[i];
+      if (pos && cfg.flatAtSessionEnd && last) closePos(i, D.close[i], "收盤平倉");
+    }
+    if (pos) closePos(n - 1, D.close[n - 1], "資料結束");
+    return { trades, out, cfg };
+  }
+
+  function stats(trades, D) {
+    const n = trades.length, pnl = trades.map(t => t.pnl);
+    const win = pnl.filter(v => v > 0), loss = pnl.filter(v => v < 0);
+    let eq = 0, peak = 0, dd = 0; const curve = [];
+    for (const t of trades) { eq += t.pnl; peak = Math.max(peak, eq); dd = Math.min(dd, eq - peak); curve.push([t.exitIndex, eq]); }
+    const gw = win.reduce((a, b) => a + b, 0), gl = -loss.reduce((a, b) => a + b, 0);
+    const byMonth = {};
+    for (const t of trades) { const m = D.session[t.entryIndex].slice(0, 7); (byMonth[m] = byMonth[m] || { n: 0, pnl: 0, win: 0 }); byMonth[m].n++; byMonth[m].pnl += t.pnl; if (t.pnl > 0) byMonth[m].win++; }
+    const reasons = {}; for (const t of trades) reasons[t.reason] = (reasons[t.reason] || 0) + 1;
+    const Rs = trades.map(t => t.R).filter(v => isFinite(v));
+    // 連勝／連敗、持有根數、多空分開
+    let ws = 0, ls = 0, maxWS = 0, maxLS = 0;
+    for (const v of pnl) { if (v > 0) { ws++; ls = 0; } else if (v < 0) { ls++; ws = 0; } else { ws = 0; ls = 0; } maxWS = Math.max(maxWS, ws); maxLS = Math.max(maxLS, ls); }
+    const bars = trades.map(t => t.exitIndex - t.entryIndex + 1);
+    const side = s => { const g = trades.filter(t => t.side === s), p = g.reduce((a, t) => a + t.pnl, 0);
+      return { n: g.length, pnl: p, winRate: g.length ? g.filter(t => t.pnl > 0).length / g.length : 0 }; };
+    return { n, total: eq, winRate: n ? win.length / n : 0, pf: gl > 0 ? gw / gl : (gw > 0 ? Infinity : 0), maxDD: dd,
+      avg: n ? eq / n : 0, avgR: Rs.length ? Rs.reduce((a, b) => a + b, 0) / Rs.length : NaN, curve, byMonth, reasons,
+      avgWin: win.length ? gw / win.length : 0, avgLoss: loss.length ? -gl / loss.length : 0,
+      maxWinStreak: maxWS, maxLossStreak: maxLS, avgBars: n ? bars.reduce((a, b) => a + b, 0) / n : 0,
+      payoff: loss.length && win.length ? (gw / win.length) / (gl / loss.length) : NaN, long: side(1), short: side(-1),
+      best: n ? Math.max(...pnl) : 0, worst: n ? Math.min(...pnl) : 0 };
+  }
+
+  const Lab = { TICK, LEVELS, LEVEL_NAMES, combine, aggregate, ta, runIndicator, runStrategy, stats, makeBars };
+  if (typeof module !== "undefined" && module.exports) module.exports = Lab; else root.Lab = Lab;
+})(typeof globalThis !== "undefined" ? globalThis : this);
+
+</script>
+<script>
+/* 內建範例腳本 */
+(function (root) {
+  const EX = [];
+
+  EX.push({ name: "金框泡泡", type: "indicator", builtin: true, code: `// 金框泡泡
+// 金框：每根 K 棒裡，連續 3 tick 加起來成交量最大的那段
+// 紅泡泡（賣方被套、偏多）：金框中心在 K 棒下半部，收盤在上三分之一
+// 綠泡泡（買方被套、偏空）：金框中心在上半部，收盤在下三分之一
+// 泡泡大小 = 被套量 ÷ 前 12 根平均量：< 0.2 小、0.2～0.6 中、≥ 0.6 大
+
+const WIN = 3;          // 金框幾個 tick
+const MIN_RANGE = 3;    // 振幅至少幾個 tick
+const n = bars.length;
+const dir = new Int8Array(n);                  // 1 = 紅、-1 = 綠、0 = 沒有
+const price = new Float64Array(n).fill(NaN);   // 泡泡價位（金框中心）
+const trapped = new Float64Array(n);           // 被套量
+const boxLo = new Float64Array(n).fill(NaN), boxHi = new Float64Array(n).fill(NaN);
+
+for (let i = 0; i < n; i++) {
+  const r = fp.raw(i);                 // r.k0 = 最低那格（tick 整數）；r.sell／r.buy／r.vol = 每格主動賣／主動買／總量
+  if (r.n < WIN) continue;
+  const kl = r.k0, kh = r.k0 + r.n - 1, rt = kh - kl;
+  if (rt < MIN_RANGE) continue;
+
+  // 找金框：連續 WIN 格加總最大（同量取較低那段）
+  let best = -1, j0 = 0;
+  for (let j = 0; j + WIN <= r.n; j++) {
+    let s = 0;
+    for (let q = j; q < j + WIN; q++) s += r.vol[q];
+    if (s > best) { best = s; j0 = j; }
+  }
+  const kw = kl + j0;                              // 金框最低那格
+  const ck = Math.round(bars.close[i] / TICK);     // 收盤（tick）
+  const boxMid2 = 2 * kw + (WIN - 1), mid2 = kl + kh;
+
+  if (boxMid2 < mid2 && ck >= kh - rt / 3) {        // 紅：金框在下半部、收在上三分之一
+    dir[i] = 1;
+    for (let q = 0; q < j0 + WIN; q++) trapped[i] += r.sell[q];
+  } else if (boxMid2 > mid2 && ck <= kl + rt / 3) { // 綠：金框在上半部、收在下三分之一
+    dir[i] = -1;
+    for (let q = j0; q < r.n; q++) trapped[i] += r.buy[q];
+  } else continue;
+  price[i] = (kw + (WIN - 1) / 2) * TICK;
+  boxLo[i] = kw * TICK; boxHi[i] = (kw + WIN - 1) * TICK;
+
+  // 大小：和同一個交易日的前 12 根平均量比
+  let ratio = null;
+  if (i >= 12 && bars.session[i - 12] === bars.session[i]) {
+    let v = 0; for (let q = i - 12; q < i; q++) v += bars.volume[q];
+    ratio = trapped[i] / (v / 12);
+  }
+  const size = ratio === null || ratio < 0.2 ? 5 : ratio < 0.6 ? 8 : 11;
+  const col = dir[i] === 1 ? "#d6453d" : "#1f9d6b";
+  plot.marker(i, price[i], { shape: "circle", color: col, size,
+    tip: (dir[i] === 1 ? "紅泡泡・賣方被套" : "綠泡泡・買方被套") + "\\n被套量 " + trapped[i] + (ratio === null ? "" : "（" + ratio.toFixed(2) + " 倍）") });
+  plot.box(i, boxLo[i], boxHi[i], { color: "#b0802a" });
+}
+
+// 回傳的東西，策略可以用 use("金框泡泡") 拿到
+return { dir, price, trapped, boxLo, boxHi };
+` });
+
+  EX.push({ name: "成交量與 delta", type: "indicator", builtin: true, code: `// 下方副圖：每根 delta（柱狀）和交易日內的 CVD（線）
+plot.histogram("delta", bars.delta, { color: "#1f9d6b", colorDown: "#d6453d" });
+plot.line("CVD", bars.cvd, { pane: "lower", color: "#2b6cd4", width: 1.5 });
+` });
+
+  EX.push({ name: "EMA 20／50", type: "indicator", builtin: true, code: `// 簡單示範：兩條 EMA
+const fast = ta.ema(bars.close, 20);
+const slow = ta.ema(bars.close, 50);
+plot.line("EMA 20", fast, { color: "#2b6cd4" });
+plot.line("EMA 50", slow, { color: "#8a5cc2" });
+return { fast, slow };
+` });
+
+  EX.push({ name: "主版本策略", type: "strategy", builtin: true, code: `// 主版本策略：10 個關卡 × 金框泡泡（和 Python 研究版同一套規則）
+// 進場（做多為例，做空相反）
+//   ① 碰到關卡：前一根收盤在關卡上方，這根最低點 ≤ 關卡（這根叫 t）
+//   ② t 起 3 根內出現紅泡泡（位置不限）
+//   ③ 同樣 3 根內，有一根收盤回到關卡上方
+//   ④ ②③ 都成立的那根（決定 K 棒 d）delta > 0
+//   ⑤ d 的下一根開盤進場
+// 出場：結構止損（太大／太小用關卡調整）、最遠固定關卡為目標、越過關卡移保本／移動止損、
+//       反向訊號反手（往 VWAP 且離 VWAP < 1 ATR 的反手訊號不理會）、交易日最後一根收盤平倉
+
+setup({ cost: 2, pointValue: 10, flatAtSessionEnd: true });   // 每筆扣 2 tick；1 口 MGC（每點 10 美元）
+
+const bub = use("金框泡泡");
+const n = bars.length, H = bars.high, L = bars.low, C = bars.close, S = bars.session;
+const ATR = ta.atr(bars, 14);
+const W = 3;                    // 碰到後幾根內要完成
+const CLUSTER = 0.5;            // 相距 0.5 美元內的關卡算同一個
+const FIXED = ["p_vah", "p_val", "p_poc", "pdh", "pdl", "ib_high", "ib_low"];
+
+function cluster(vals) {
+  const out = [];
+  for (const v of vals.slice().sort((a, b) => a - b)) if (!out.length || v - out[out.length - 1] > CLUSTER) out.push(v);
+  return out;
+}
+function levelsAt(i) { return LEVELS.map(k => levels[k][i]).filter(v => !isNaN(v)); }
+
+// ---------- 1. 找訊號（每個關卡分開看）----------
+function find(t, side, x) {
+  let last = Math.min(t + W - 1, n - 2), j = -1;
+  for (let k = t; k <= last; k++) {
+    if (S[k] !== S[t]) { last = k - 1; break; }
+    if (j < 0 && (side === 1 ? C[k] > x : C[k] < x)) j = k;
+  }
+  if (j < 0) return null;
+  for (let s = t; s <= last; s++) if (bub.dir[s] === side) return { s, d: Math.max(s, j) };
+  return null;
+}
+const sigs = [];
+for (const lv of LEVELS) {
+  const X = levels[lv];
+  let busy = -1;
+  for (let i = 1; i < n; i++) {
+    const x = X[i], xp = X[i - 1];
+    if (isNaN(x) || isNaN(xp) || i <= busy) continue;
+    for (const side of [1, -1]) {
+      const touch = side === 1 ? C[i - 1] > xp && L[i] <= x : C[i - 1] < xp && H[i] >= x;
+      if (!touch) continue;
+      const r = find(i, side, x);
+      if (!r) continue;
+      const d = r.d;
+      if (!(side === 1 ? bars.delta[d] > 0 : bars.delta[d] < 0)) continue;   // ④ delta 同向
+      if (d + 1 < n && S[d + 1] === S[i]) {
+        let st = side === 1 ? Infinity : -Infinity;
+        for (let k = i; k <= d; k++) st = side === 1 ? Math.min(st, L[k]) : Math.max(st, H[k]);
+        sigs.push({ lv, x, side, t: i, s: r.s, d, entry: d + 1, stop: st - side * TICK, dist: Math.abs(bub.price[r.s] - x) });
+      }
+      busy = d;
+      break;
+    }
+  }
+}
+// 同一根進場、同方向只留一個（離泡泡最近的關卡）
+const byEntry = new Map();
+for (const g of sigs) {
+  const key = g.entry * 2 + (g.side === 1 ? 0 : 1), old = byEntry.get(key);
+  if (!old || g.dist < old.dist) byEntry.set(key, g);
+}
+const cands = new Map();
+for (const g of byEntry.values()) { if (!cands.has(g.entry)) cands.set(g.entry, []); cands.get(g.entry).push(g); }
+for (const a of cands.values()) a.sort((p, q) => q.side - p.side);
+log("訊號", sigs.length, "個");
+
+// ---------- 2. 初始止損 ----------
+function initialStop(E, g) {
+  const sg = g.side, S0 = g.stop, d = g.d, risk = sg * (E - S0), a = ATR[d];
+  const lo = 0.5 * a, hi = 2 * a;
+  if (isNaN(a) || (lo <= risk && risk <= hi)) return [S0, "結構"];
+  const vals = cluster(levelsAt(d).filter(v => Math.abs(v - g.x) > CLUSTER));
+  if (risk > hi) {      // 太大：進場價和結構止損之間有關卡 → 放在關卡外 1 tick
+    let best = null;
+    for (const v of vals) {
+      if (!(sg === 1 ? S0 < v && v < E : E < v && v < S0)) continue;
+      const st = v - sg * TICK, r = sg * (E - st);
+      if (lo <= r && r <= hi && (!best || r > best[1])) best = [st, r];
+    }
+    return best ? [best[0], "太大→關卡"] : [S0, "太大→維持結構"];
+  }
+  // 太小：往外找最近的關卡
+  const outs = sg === 1 ? vals.filter(v => v < S0).sort((p, q) => q - p) : vals.filter(v => v > S0).sort((p, q) => p - q);
+  if (outs.length) { const st = outs[0] - sg * TICK; if (sg * (E - st) <= hi) return [st, "太小→關卡"]; }
+  return [S0, "太小→維持結構"];
+}
+
+function order(g, viaReverse) {
+  const o = {
+    tag: LEVEL_NAMES[g.lv],
+    onFill(E) {
+      const [st, kind] = initialStop(E, g);
+      const R = g.side * (E - st);
+      if (R < 2 * TICK) return null;                      // 止損不到 2 tick 不進場
+      const fx = FIXED.map(k => levels[k][g.d]).filter(v => !isNaN(v) && g.side * (v - E) > 0);
+      let target = fx.length ? (g.side === 1 ? Math.max(...fx) : Math.min(...fx)) : null;
+      if (target !== null && Math.abs(target - E) < R) target = null;
+      return { stop: st, target, targetLabel: "最終目標",
+        info: { level: LEVEL_NAMES[g.lv], levelPrice: g.x, bubble: g.s, touch: g.t, decide: g.d, stopKind: kind } };
+    },
+  };
+  if (g.side === 1) buy(o); else sell(o);
+}
+
+// ---------- 3. 每根收盤 ----------
+function onBar(i) {
+  const p = position();
+  // 移動止損（用這根收盤時 10 個關卡的位置）
+  if (p) {
+    const sg = p.side, E = p.entry, R = p.risk;
+    const crossed = cluster(levelsAt(i)).filter(v => sg * (v - E) >= R - 1e-9 && sg * (C[i] - v) > 0)
+      .sort((a, b) => sg === 1 ? b - a : a - b);              // 離收盤由近到遠
+    p.data.nCross = Math.max(p.data.nCross || 0, crossed.length);
+    let nw = null;
+    if (crossed.length >= 1 || (p.target == null && sg * (C[i] - E) >= R)) { p.data.be = true; nw = E + sg * 2 * TICK; }
+    if (crossed.length >= 2) nw = crossed[1];
+    let stop = p.stop;
+    if (nw !== null) stop = sg === 1 ? Math.max(stop, nw) : Math.min(stop, nw);
+    setStop(stop, p.data.be ? (p.data.nCross <= 1 ? "保本" : "移動止損") : "止損");
+  }
+  // 下一根要不要進場／反手
+  const list = cands.get(i + 1);
+  if (!list) return;
+  if (p) {
+    const opp = list.find(g => g.side !== p.side);
+    if (!opp) return;
+    const vwz = opp.side * (bars.vwap[opp.d] - C[opp.d]) / ATR[opp.d];   // 正 = 往 VWAP 方向
+    if (vwz > 0 && vwz < 1) return;                                      // 離 VWAP 不到 1 ATR：不反手、續抱
+    order(opp, true);
+  } else {
+    order(list[0], false);
+  }
+}
+` });
+
+  EX.push({ name: "範本：泡泡＋收回（空白策略）", type: "strategy", builtin: true, code: `// 自己改寫的範本：出現紅泡泡的下一根做多，止損放在泡泡那根最低點下方 1 tick，2R 停利
+setup({ cost: 2, pointValue: 10, flatAtSessionEnd: true });
+const bub = use("金框泡泡");
+
+function onBar(i) {
+  if (position()) return;                      // 已經有單就不動
+  if (bub.dir[i] === 1) {
+    const stop = bars.low[i] - TICK;
+    buy({ tag: "紅泡泡", onFill: e => (e - stop >= 2 * TICK ? { stop, target: e + 2 * (e - stop) } : null) });
+  } else if (bub.dir[i] === -1) {
+    const stop = bars.high[i] + TICK;
+    sell({ tag: "綠泡泡", onFill: e => (stop - e >= 2 * TICK ? { stop, target: e - 2 * (stop - e) } : null) });
+  }
+}
+` });
+
+  if (typeof module !== "undefined" && module.exports) module.exports = EX; else root.LAB_EXAMPLES = EX;
+})(typeof globalThis !== "undefined" ? globalThis : this);
+
+</script>
+<script>
+(function () {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const TICK = Lab.TICK;
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* 存不了就算了 */ } },
+  };
+
+  // ======================= 腳本庫 =======================
+  const BUILTIN = new Map(LAB_EXAMPLES.map(e => [e.name, e]));
+  let userScripts = store.get("lab.scripts", {});          // 名稱 → { type, code }
+  function scriptList() {
+    const names = new Set([...BUILTIN.keys(), ...Object.keys(userScripts)]);
+    return [...names].map(name => {
+      const u = userScripts[name], b = BUILTIN.get(name);
+      return { name, type: (u || b).type, code: (u || b).code, builtin: !!b, modified: !!(u && b) };
+    });
+  }
+  function getScript(name) { return scriptList().find(s => s.name === name) || null; }
+  function library() {
+    const lib = {};
+    for (const s of scriptList()) lib[s.name] = s.code;
+    if (cur && editorValue() !== undefined) lib[cur.name] = editorValue();
+    return lib;
+  }
+  function saveUser() { store.set("lab.scripts", userScripts); }
+
+  // ======================= 狀態 =======================
+  const S = {
+    index: [], cache: new Map(), D: null, range: null,
+    active: [], hidden: new Set(),                 // 一打開只有純 K 棒；指標要自己加到圖上
+    outputs: new Map(),            // 指標名稱 → { out, error, ms }
+    strat: null,                   // { name, trades, stats, out }
+    x0: 0, n: 120, yMin: 0, yMax: 1, yAuto: true,
+    show: { lv: false, vw: false, tr: true }, ny: false,
+    tf: store.get("lab.tf", 5),
+    fpStyle: store.get("lab.fpStyle", "bidask"),    // footprint 樣式：bidask（左賣右買）／delta／volume                    // K 棒週期：分鐘（5 的倍數）或 "D"
+    rp: null, pick: false, playing: null,          // 重播：目前播到第幾根、是否在選起點、播放計時器
+    manual: { pos: null, trades: [], order: null },  // 重播時手動下的單；order = 掛單（限價／停損單）
+  };
+  let cur = null;                  // 目前編輯中的腳本 { name, type }
+  let cm = null;
+
+  // ======================= 資料載入 =======================
+  const status = (html, err) => { const el = $("status"); el.innerHTML = html; el.classList.toggle("err", !!err); };
+  async function init() {
+    try {
+      const r = await fetch("data/index.json"); if (!r.ok) throw new Error(r.status);
+      S.index = await r.json();
+    } catch (e) { status("讀不到資料清單（data/index.json）。", true); return; }
+    fillMonths();
+    const last = S.index[S.index.length - 1].month, def = S.index.find(m => m.month === "2025-12") ? "2025-12" : last;
+    const okM = v => S.index.some(m => m.month === v && (S.unlocked || !m.locked));
+    $("mFrom").value = okM(store.get("lab.from", def)) ? store.get("lab.from", def) : def; $("mTo").value = okM(store.get("lab.to", def)) ? store.get("lab.to", def) : def;
+    if (!$("mFrom").value) $("mFrom").value = def; if (!$("mTo").value) $("mTo").value = def;
+    await loadRange();
+  }
+  S.unlocked = true;   // 不再鎖任何月份
+  function fillMonths() {
+    const keepA = $("mFrom").value, keepB = $("mTo").value;
+    const opts = S.index.map(m => { const lk = m.locked && !S.unlocked;
+      return `<option value="${m.month}"${lk ? " disabled" : ""}>${m.month.replace("-", " 年 ")} 月</option>`; }).join("");
+    $("mFrom").innerHTML = opts; $("mTo").innerHTML = opts;
+    if (keepA) $("mFrom").value = keepA; if (keepB) $("mTo").value = keepB;
+  }
+  async function loadRange() {
+    let a = $("mFrom").value, b = $("mTo").value;
+    if (a > b) { [a, b] = [b, a]; $("mFrom").value = a; $("mTo").value = b; }
+    const inRange = S.index.filter(m => m.month >= a && m.month <= b);
+    const months = inRange.filter(m => S.unlocked || !m.locked).map(m => m.month);
+    const skipped = inRange.length - months.length;
+    if (!months.length) { status("這個範圍只有鎖住的保留資料。", true); return; }
+    $("load").disabled = true;
+    try {
+      const arr = [];
+      for (let k = 0; k < months.length; k++) {
+        const m = months[k];
+        status(`載入 ${m}（${k + 1}／${months.length}）…`);
+        if (!S.cache.has(m)) {
+          const r = await fetch(`data/${m}.json`); if (!r.ok) throw new Error(`${m}：${r.status}`);
+          S.cache.set(m, await r.json());
+        }
+        arr.push(S.cache.get(m));
+      }
+      if (S.rp != null) stopReplay();
+      S.manual = { pos: null, trades: [] }; renderManual();
+      S.D5 = Lab.combine(arr); S.D = Lab.aggregate(S.D5, S.tf); S.range = [a, b];
+      store.set("lab.from", a); store.set("lab.to", b);
+      S.strat = null; renderResults();
+      buildSessions();
+      const sess = S.sessions[S.sessions.length - 1]; showSession(sess);
+      runIndicators();
+      const nS = S.sessions.length;
+      status(`<b>${a === b ? a : a + "～" + b}</b>・${nS} 個交易日・${tfName(S.tf)}・${S.D.n.toLocaleString()} 根 K 棒`);
+      $("empty").hidden = true;
+    } catch (e) { status("載入失敗：" + e.message, true); }
+    $("load").disabled = false;
+  }
+  function buildSessions() {
+    const D = S.D; S.sessions = [];
+    for (let i = 0; i < D.n; i++) if (i === 0 || D.session[i] !== D.session[i - 1]) {
+      if (S.sessions.length) S.sessions[S.sessions.length - 1].i1 = i - 1;
+      S.sessions.push({ name: D.session[i], i0: i, i1: D.n - 1 });
+    }
+    const wd = ["日", "一", "二", "三", "四", "五", "六"];
+    $("sessSel").innerHTML = S.sessions.map((s, k) => {
+      const d = new Date(s.name + "T12:00:00Z");
+      return `<option value="${k}">${s.name.slice(5).replace("-", "/")}（${wd[d.getUTCDay()]}）</option>`;
+    }).join("");
+  }
+  function showSession(s) {
+    S.x0 = s.i0 - 1; S.n = s.i1 - s.i0 + 3; S.yAuto = true; syncY();
+    $("sessSel").value = String(S.sessions.indexOf(s)); draw();
+  }
+  function sessionAt(i) { return S.sessions.find(s => i >= s.i0 && i <= s.i1); }
+
+  // ======================= 執行指標／策略 =======================
+  function newCtx() { return { D: S.D, library: library(), cache: new Map(), logs: [] }; }
+  function errLine(e) { const m = /<anonymous>:(\d+):(\d+)/.exec(e && e.stack || ""); return m ? +m[1] - 3 : null; }
+  function runIndicators(only) {
+    if (!S.D) return;
+    const ctx = newCtx();
+    for (const name of S.active) {
+      if (only && name !== only && S.outputs.has(name)) continue;
+      const sc = getScript(name);
+      if (!sc) { S.outputs.set(name, { error: "找不到這個腳本" }); continue; }
+      const t0 = performance.now();
+      try {
+        ctx.cache.delete(name);
+        const r = Lab.runIndicator(ctx, name, ctx.library[name]);
+        S.outputs.set(name, { out: indexOut(r.out), ms: performance.now() - t0 });
+      } catch (e) { S.outputs.set(name, { error: e.message, line: errLine(e) }); }
+    }
+    for (const k of [...S.outputs.keys()]) if (!S.active.includes(k)) S.outputs.delete(k);
+    renderChips(); draw();
+    return ctx;
+  }
+  function indexOut(out) {
+    const byBar = (arr) => { const m = new Map(); for (const x of arr) { if (!m.has(x.i)) m.set(x.i, []); m.get(x.i).push(x); } return m; };
+    return { lines: out.lines, hists: out.hists, markers: byBar(out.markers), boxes: byBar(out.boxes), labels: byBar(out.labels),
+      nMarkers: out.markers.length };
+  }
+  function runCurrent() {
+    if (!S.D || !cur) return;
+    const code = editorValue(), con = $("console");
+    clearErr();
+    if (cur.type === "indicator") {
+      if (!S.active.includes(cur.name)) S.active.push(cur.name);
+      S.hidden.delete(cur.name); persistActive();
+      const ctx = newCtx(), t0 = performance.now();
+      try {
+        const r = Lab.runIndicator(ctx, cur.name, code);
+        S.outputs.set(cur.name, { out: indexOut(r.out), ms: performance.now() - t0 });
+        const o = r.out;
+        con.innerHTML = logHtml(ctx.logs) + `<span class="ok">完成（${Math.round(performance.now() - t0)} 毫秒）：${o.markers.length} 個標記、${o.lines.length + o.hists.length} 條線、${o.boxes.length} 個框</span>`;
+      } catch (e) { showErr(e); S.outputs.set(cur.name, { error: e.message }); }
+      renderChips(); draw();
+    } else {
+      const ctx = newCtx(), t0 = performance.now();
+      try {
+        const r = Lab.runStrategy(ctx, code);
+        const st = Lab.stats(r.trades, S.D);
+        S.strat = { name: cur.name, trades: r.trades, stats: st, out: indexOut(r.out) };
+        con.innerHTML = logHtml(ctx.logs) + `<span class="ok">回測完成（${Math.round(performance.now() - t0)} 毫秒）：${st.n} 筆，合計 ${money(st.total)}</span>`;
+        renderResults(); selectTab("tabRes"); draw();
+      } catch (e) { showErr(e); }
+    }
+  }
+  const esc = s => String(s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+  const logHtml = logs => logs.length ? logs.map(l => esc(l)).join("\n") + "\n" : "";
+  let errMark = null;
+  function showErr(e) {
+    const ln = errLine(e);
+    $("console").innerHTML = `<span class="e">錯誤${ln ? `（第 ${ln} 行）` : ""}：${esc(e.message)}</span>`;
+    if (cm && ln) { errMark = cm.addLineClass(ln - 1, "background", "errline"); cm.scrollIntoView({ line: ln - 1, ch: 0 }, 80); }
+  }
+  function clearErr() { if (cm && errMark) { cm.removeLineClass(errMark, "background", "errline"); errMark = null; } }
+  function persistActive() { store.set("lab.active", S.active); store.set("lab.hidden", [...S.hidden]); }
+
+  // ======================= 指標標籤 =======================
+  function renderChips() {
+    const el = $("chips");
+    el.innerHTML = `<span class="lbl">圖上的指標</span>` + (S.active.length ? "" : `<span class="hint">沒有。到右邊「程式」選一個指標，按「加到圖上」。</span>`) +
+      S.active.map(name => {
+        const o = S.outputs.get(name), bad = o && o.error, off = S.hidden.has(name);
+        return `<span class="chip${bad ? " bad" : ""}${off ? " off" : ""}" data-n="${esc(name)}"><span>${esc(name)}${bad ? "：錯誤" : ""}</span>
+          <button data-a="eye" aria-label="${off ? "顯示" : "隱藏"} ${esc(name)}">${off ? "顯示" : "隱藏"}</button>
+          <button data-a="edit" aria-label="編輯 ${esc(name)}">編輯</button>
+          <button data-a="rm" aria-label="從圖上移除 ${esc(name)}">×</button></span>`;
+      }).join("") + (S.strat ? `<span class="chip" data-n="__s"><span>策略：${esc(S.strat.name)}</span><button data-a="rmS" aria-label="清除回測">×</button></span>` : "");
+  }
+  $("chips").addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    const name = b.closest(".chip").dataset.n, a = b.dataset.a;
+    if (a === "eye") { S.hidden.has(name) ? S.hidden.delete(name) : S.hidden.add(name); }
+    if (a === "rm") { S.active = S.active.filter(x => x !== name); S.outputs.delete(name); }
+    if (a === "edit") { openScript(name); selectTab("tabCode"); }
+    if (a === "rmS") { S.strat = null; renderResults(); }
+    persistActive(); renderChips(); draw();
+  });
+
+  // ======================= 編輯器 =======================
+  function editorValue() { return cm ? cm.getValue() : $("code").value; }
+  function setEditor(v) { if (cm) { cm.setValue(v); cm.clearHistory(); } else $("code").value = v; }
+  function fillScriptSel() {
+    const L = scriptList();
+    const grp = (t, lab) => `<optgroup label="${lab}">` + L.filter(s => s.type === t).map(s =>
+      `<option value="${esc(s.name)}">${esc(s.name)}${s.builtin ? (s.modified ? "（範例，已修改）" : "（範例）") : ""}</option>`).join("") + "</optgroup>";
+    $("scriptSel").innerHTML = grp("indicator", "指標") + grp("strategy", "策略");
+    if (cur) $("scriptSel").value = cur.name;
+  }
+  function openScript(name) {
+    const s = getScript(name); if (!s) return;
+    cur = { name: s.name, type: s.type };
+    setEditor(s.code); clearErr();
+    $("scriptSel").value = s.name;
+    $("kind").textContent = s.type === "indicator" ? "指標" : "策略";
+    $("kind").className = "kind " + (s.type === "indicator" ? "ind" : "str");
+    $("run").textContent = s.type === "indicator" ? "加到圖上" : "執行回測";
+    $("del").textContent = s.builtin ? "還原範例" : "刪除";
+    $("del").disabled = s.builtin && !s.modified;
+    $("console").textContent = "";
+    store.set("lab.open", s.name);
+  }
+  function saveCurrent(name) {
+    const code = editorValue();
+    userScripts[name] = { type: cur.type, code }; saveUser();
+    cur = { name, type: cur.type }; fillScriptSel(); openScriptKeep(name);
+    $("console").innerHTML = `<span class="ok">已儲存「${esc(name)}」</span>`;
+    if (cur.type === "indicator" && S.active.includes(name)) runIndicators();
+  }
+  function openScriptKeep(name) { const v = editorValue(); openScript(name); if (editorValue() !== v) setEditor(v); }
+  let nameMode = null;
+  function askName(mode, def) {
+    nameMode = mode; $("nameRow").hidden = false; $("newName").value = def || ""; $("newName").focus(); $("newName").select();
+  }
+  function nameOk() {
+    const nm = $("newName").value.trim();
+    if (!nm) { $("console").innerHTML = `<span class="e">請輸入名稱</span>`; return; }
+    if (getScript(nm) && nameMode !== "saveAs") { $("console").innerHTML = `<span class="e">已經有「${esc(nm)}」了，換一個名稱</span>`; return; }
+    if (nameMode === "saveAs") { if (BUILTIN.has(nm)) { $("console").innerHTML = `<span class="e">不能用範例的名稱</span>`; return; } saveCurrent(nm); }
+    else {
+      const type = nameMode === "newInd" ? "indicator" : "strategy";
+      const tmpl = type === "indicator"
+        ? `// ${nm}\n// 在這裡寫指標。可以用 bars、levels、fp(i)、ta、plot、use("金框泡泡")，說明在「寫程式說明」。\n\nconst n = bars.length;\nfor (let i = 0; i < n; i++) {\n  // 例：每根 delta 大於 300 就在最低點下方畫一個點\n  if (bars.delta[i] > 300) plot.marker(i, bars.low[i] - 0.3, { shape: "up", color: "#1c9566", size: 4 });\n}\n`
+        : `// ${nm}\nsetup({ cost: 2, pointValue: 10 });\nconst bub = use("金框泡泡");\n\nfunction onBar(i) {\n  if (position()) return;\n  // 在這裡決定要不要下單，例：紅泡泡下一根做多，止損在這根最低點下 1 tick，2R 停利\n  if (bub.dir[i] === 1) {\n    const stop = bars.low[i] - TICK;\n    buy({ onFill: e => (e - stop >= 2 * TICK ? { stop, target: e + 2 * (e - stop) } : null) });\n  }\n}\n`;
+      userScripts[nm] = { type, code: tmpl }; saveUser(); cur = { name: nm, type }; fillScriptSel(); openScript(nm);
+    }
+    $("nameRow").hidden = true;
+  }
+  $("nameOk").onclick = nameOk; $("nameCancel").onclick = () => { $("nameRow").hidden = true; };
+  $("newName").addEventListener("keydown", e => { if (e.key === "Enter") nameOk(); if (e.key === "Escape") $("nameRow").hidden = true; });
+  $("scriptSel").onchange = () => openScript($("scriptSel").value);
+  $("run").onclick = runCurrent;
+  $("save").onclick = () => { if (cur) saveCurrent(cur.name); };
+  $("saveAs").onclick = () => askName("saveAs", cur ? cur.name + "（複製）" : "");
+  $("newInd").onclick = () => askName("newInd", "我的指標");
+  $("newStr").onclick = () => askName("newStr", "我的策略");
+  let delArmed = false;
+  $("del").onclick = () => {
+    if (!cur) return;
+    if (!delArmed) { delArmed = true; $("del").textContent = "再按一次確認"; setTimeout(() => { delArmed = false; if (cur) openScriptKeep(cur.name); }, 2500); return; }
+    delArmed = false;
+    const name = cur.name, wasBuiltin = BUILTIN.has(name);
+    delete userScripts[name]; saveUser();
+    if (wasBuiltin) { fillScriptSel(); openScript(name); if (S.active.includes(name)) runIndicators(); }
+    else { S.active = S.active.filter(x => x !== name); S.outputs.delete(name); persistActive(); fillScriptSel(); openScript("金框泡泡"); renderChips(); draw(); }
+    $("console").innerHTML = `<span class="ok">${wasBuiltin ? "已還原範例" : "已刪除"}「${esc(name)}」</span>`;
+  };
+  function setupEditor() {
+    if (window.CodeMirror) {
+      cm = CodeMirror.fromTextArea($("code"), { mode: "javascript", lineNumbers: true, indentUnit: 2, tabSize: 2, matchBrackets: true,
+        autoCloseBrackets: true, lineWrapping: false,
+        extraKeys: { "Ctrl-Enter": runCurrent, "Cmd-Enter": runCurrent, "Ctrl-S": () => cur && saveCurrent(cur.name), "Cmd-S": () => cur && saveCurrent(cur.name),
+          Tab: c => c.somethingSelected() ? c.indentSelection("add") : c.replaceSelection("  ") } });
+    } else {
+      $("code").addEventListener("keydown", e => {
+        if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); runCurrent(); }
+        if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); if (cur) saveCurrent(cur.name); }
+        if (e.key === "Tab") { e.preventDefault(); const t = e.target, p = t.selectionStart; t.value = t.value.slice(0, p) + "  " + t.value.slice(t.selectionEnd); t.selectionStart = t.selectionEnd = p + 2; }
+      });
+    }
+  }
+
+  // ======================= 分頁 =======================
+  function selectTab(id) {
+    for (const [t, p] of [["tabCode", "pCode"], ["tabRes", "pRes"], ["tabDoc", "pDoc"]]) {
+      $(t).setAttribute("aria-selected", String(t === id)); $(p).hidden = t !== id;
+    }
+    if (id === "tabCode" && cm) cm.refresh();
+    if (id === "tabRes") drawEquity();
+  }
+  for (const t of ["tabCode", "tabRes", "tabDoc"]) $(t).onclick = () => selectTab(t);
+
+  // ======================= 回測結果 =======================
+  const money = v => (v >= 0 ? "+" : "−") + "$" + Math.abs(v).toLocaleString("en-US", { maximumFractionDigits: 0 });
+  const C = {};
+  function readTheme() {
+    const s = getComputedStyle(document.documentElement);
+    for (const k of ["bg", "panel", "sunk", "ink", "muted", "line", "grid", "accent", "accent-soft", "accent-va", "up", "down", "focus", "sell", "buy", "tp", "sl",
+      "stopline", "vwap", "lv-prev", "lv-dev", "lv-ib", "zone"]) C[k] = s.getPropertyValue("--" + k).trim();
+    C.mono = s.getPropertyValue("--f-mono"); C.body = s.getPropertyValue("--f-body");
+  }
+  function renderResults() {
+    const R = S.strat;
+    $("resEmpty").hidden = !!R; $("resBody").hidden = !R;
+    renderChips();
+    if (!R) return;
+    const st = R.stats, D = S.D;
+    $("resName").textContent = R.name;
+    $("resRange").textContent = `${D.session[0]}～${D.session[D.n - 1]}`;
+    $("stats").innerHTML = statsHtml(st);
+    $("reasons").innerHTML = Object.entries(st.reasons).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<span>${esc(k)} ${v}</span>`).join("");
+    $("monthly").innerHTML = Object.entries(st.byMonth).map(([m, o]) =>
+      `<tr><td class="mono">${m}</td><td class="num">${o.n}</td><td class="num">${(o.win / o.n * 100).toFixed(0)}%</td><td class="num ${o.pnl >= 0 ? "pos" : "neg"}">${money(o.pnl)}</td></tr>`).join("");
+    const show = R.trades.length > 5000 ? R.trades.slice(-5000) : R.trades;
+    $("tlist").innerHTML = (R.trades.length > 5000 ? `<tr><td colspan="8" class="hint">只列最後 5,000 筆（共 ${R.trades.length.toLocaleString()} 筆）</td></tr>` : "") +
+      show.map((t, k) => {
+        const j = R.trades.length - show.length + k;
+        return `<tr class="click" data-j="${j}"><td class="mono">${fmtDT(D.time[t.entryIndex])}</td><td class="${t.side === 1 ? "pos" : "neg"}">${t.side === 1 ? "做多" : "做空"}${t.viaReverse ? "（反手）" : ""}</td>
+          <td>${esc(t.tag || "")}</td><td class="num">${t.entry.toFixed(1)}</td><td class="num">${t.exit.toFixed(1)}</td>
+          <td class="${t.reason === "保本" ? "be" : ""}">${esc(t.reason)}</td><td class="num ${t.pnl > 0 ? "pos" : t.pnl < 0 ? "neg" : ""}">${money(t.pnl)}</td>
+          <td class="num">${isFinite(t.R) ? t.R.toFixed(2) : "—"}</td></tr>`;
+      }).join("");
+    drawEquity();
+  }
+  function statsHtml(st) {
+    const pf = isFinite(st.pf) ? st.pf.toFixed(2) : "—", pn = v => `<span class="${v >= 0 ? "pos" : "neg"}">${money(v)}</span>`;
+    return [
+      ["筆數", st.n.toLocaleString()], ["勝率", (st.winRate * 100).toFixed(0) + "%"], ["合計", pn(st.total)],
+      ["獲利因子", pf], ["最大回撤", `<span class="neg">${money(st.maxDD)}</span>`], ["平均每筆", money(st.avg)],
+      ["平均賺", `<span class="pos">${money(st.avgWin)}</span>`], ["平均賠", `<span class="neg">${money(st.avgLoss)}</span>`],
+      ["盈虧比", isFinite(st.payoff) ? st.payoff.toFixed(2) : "—"],
+      ["平均 R", isFinite(st.avgR) ? st.avgR.toFixed(2) : "—"], ["最大連勝／連敗", `${st.maxWinStreak}／${st.maxLossStreak}`],
+      ["平均持有", `${st.avgBars.toFixed(1)} 根`],
+      ["做多", `${st.long.n} 筆・${pn(st.long.pnl)}`], ["做空", `${st.short.n} 筆・${pn(st.short.pnl)}`],
+      ["最好／最差", `${money(st.best)}／${money(st.worst)}`],
+    ].map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join("");
+  }
+  $("tlist").addEventListener("click", e => { const tr = e.target.closest("tr[data-j]"); if (tr) focusTrade(S.strat.trades[+tr.dataset.j]); });
+  function drawEquity() {
+    if ($("pRes").hidden) return;
+    if (S.strat) drawEq($("eq"), S.strat.stats, S.strat.trades);
+    if (S.manual.trades.length) drawEq($("eqM"), S.manual.stats, S.manual.trades);
+  }
+  function drawEq(cv, stt, trades) {
+    const d = devicePixelRatio || 1, r = cv.getBoundingClientRect(); if (!r.width) return;
+    cv.width = r.width * d; cv.height = r.height * d; const g = cv.getContext("2d"); g.setTransform(d, 0, 0, d, 0, 0);
+    const W = r.width, H = r.height, pts = stt.curve; g.clearRect(0, 0, W, H);
+    if (!pts.length) return;
+    const ys = pts.map(p => p[1]); let lo = Math.min(0, ...ys), hi = Math.max(0, ...ys); const pad = (hi - lo) * .08 || 10; lo -= pad; hi += pad;
+    const L = 52, Rr = 8, T = 8, B = 18, X = k => L + k / Math.max(1, pts.length - 1) * (W - L - Rr), Y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+    g.font = "11px " + C.mono; g.fillStyle = C.muted; g.textAlign = "right"; g.textBaseline = "middle";
+    for (const v of [hi - pad, 0, lo + pad]) { if (v !== 0 && Math.abs(Y(v) - Y(0)) < 12) continue; g.strokeStyle = C.grid; g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(W - Rr, Y(v)); g.stroke(); g.fillText(Math.round(v).toLocaleString(), L - 6, Y(v)); }
+    const end = ys[ys.length - 1], col = end >= 0 ? C.up : C.down;
+    g.beginPath(); g.moveTo(X(0), Y(0)); pts.forEach((p, k) => g.lineTo(X(k), Y(p[1]))); g.lineTo(X(pts.length - 1), Y(0)); g.closePath();
+    g.globalAlpha = .14; g.fillStyle = col; g.fill(); g.globalAlpha = 1;
+    g.beginPath(); pts.forEach((p, k) => k ? g.lineTo(X(k), Y(p[1])) : g.moveTo(X(k), Y(p[1]))); g.strokeStyle = col; g.lineWidth = 1.6; g.stroke();
+    g.fillStyle = col; g.beginPath(); g.arc(X(pts.length - 1), Y(end), 3, 0, 7); g.fill();
+    g.fillStyle = C.muted; g.textAlign = "left"; g.textBaseline = "alphabetic";
+    g.fillText(fmtDate(S.D.time[trades[0].entryIndex]), L, H - 4); g.textAlign = "right"; g.fillText(fmtDate(S.D.time[trades[pts.length - 1].exitIndex]), W - Rr, H - 4);
+  }
+
+  // ======================= 時間格式 =======================
+  const mk = tz => ({
+    hm: new Intl.DateTimeFormat("zh-TW", { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false }),
+    md: new Intl.DateTimeFormat("zh-TW", { timeZone: tz, month: "numeric", day: "numeric" }),
+  });
+  const FT = { tpe: mk("Asia/Taipei"), ny: mk("America/New_York") };
+  const F = () => S.ny ? FT.ny : FT.tpe;
+  const hm = t => F().hm.format(new Date(t * 1000)).replace(/^24/, "00");
+  const md = t => F().md.format(new Date(t * 1000));
+  const fmtDT = t => md(t) + " " + hm(t);
+  const fmtDate = t => md(t);
+
+  // ======================= 圖表 =======================
+  const cv = $("cv"), ctx = cv.getContext("2d"), info = $("info"), tip = $("tip");
+  const R = { right: 68, bottom: 24, top: 22 };
+  let W = 0, H = 0;
+  function resize() { const d = devicePixelRatio || 1, r = cv.getBoundingClientRect(); W = r.width; H = r.height; cv.width = Math.round(W * d); cv.height = Math.round(H * d); ctx.setTransform(d, 0, 0, d, 0, 0); draw(); }
+  const lowerOn = () => { for (const [k, o] of S.outputs) if (!S.hidden.has(k) && o.out && (o.out.hists.length || o.out.lines.some(l => l.pane === "lower"))) return true; return false; };
+  const pw = () => W - R.right;
+  const mainH = () => (H - R.top - R.bottom) * (lowerOn() ? 0.74 : 1);
+  const lowTop = () => R.top + mainH() + 10, lowBot = () => H - R.bottom - 2;
+  const bw = () => pw() / S.n;
+  const X = i => (i - S.x0 + 0.5) * bw();
+  const Y = p => R.top + (S.yMax - p) / (S.yMax - S.yMin) * mainH();
+  const Iof = x => Math.floor(x / bw() + S.x0);
+  const lastBar = () => S.rp == null ? S.D.n - 1 : S.rp;
+  function clampX() { const N = S.D ? S.D.n : 1; S.n = Math.min(Math.max(S.n, 4), N + 20);
+    const maxX0 = S.D && S.rp != null ? S.rp + 1 - S.n * 0.25 : N - S.n + 10; S.x0 = Math.min(Math.max(S.x0, -10), Math.max(-10, maxX0)); }
+  function syncY() { if (!S.D) return; clampX(); if (!S.yAuto) return;
+    const D = S.D, a = Math.max(0, Math.floor(S.x0)), b = Math.min(lastBar(), Math.ceil(S.x0 + S.n)); let lo = Infinity, hi = -Infinity;
+    for (let i = a; i <= b; i++) { lo = Math.min(lo, D.low[i]); hi = Math.max(hi, D.high[i]); }
+    if (!isFinite(lo)) return; const pad = Math.max((hi - lo) * 0.05, 0.5); S.yMin = lo - pad; S.yMax = hi + pad; }
+  function niceStep(range, px, minPx) { const raw = range / Math.max(1, px / minPx), p = Math.pow(10, Math.floor(Math.log10(raw)));
+    for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= raw) return m * p; return 10 * p; }
+  const LVG = k => k.startsWith("d_") ? "lv-dev" : k.startsWith("ib") ? "lv-ib" : "lv-prev";
+  const LVS = { p_vah: "前VAH", p_val: "前VAL", p_poc: "前POC", pdh: "PDH", pdl: "PDL", d_vah: "今VAH", d_val: "今VAL", d_poc: "今POC", ib_high: "IBH", ib_low: "IBL" };
+  let hot = { markers: [], trades: [] };
+
+  function draw() {
+    if (!W || !S.D) { ctx.clearRect(0, 0, W, H); return; }
+    syncY();
+    const D = S.D, w = bw(), last = lastBar(), a = Math.max(0, Math.floor(S.x0) - 1), b = Math.min(last, Math.ceil(S.x0 + S.n) + 1);
+    hot = { markers: [], trades: [] };
+    ctx.clearRect(0, 0, W, H); ctx.fillStyle = C.panel; ctx.fillRect(0, 0, W, H);
+    // 價格格線
+    ctx.font = "11px " + C.mono; ctx.textBaseline = "middle";
+    const step = niceStep(S.yMax - S.yMin, mainH(), 44);
+    for (let p = Math.ceil(S.yMin / step) * step; p <= S.yMax; p += step) { const y = Math.round(Y(p)) + .5;
+      ctx.strokeStyle = C.grid; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(pw(), y); ctx.stroke();
+      ctx.fillStyle = C.muted; ctx.textAlign = "left"; ctx.fillText(p.toFixed(step < 1 ? 1 : 0), pw() + 6, y); }
+    ctx.save(); ctx.beginPath(); ctx.rect(0, R.top - 4, pw(), mainH() + 4); ctx.clip();
+    // 交易日分隔
+    ctx.setLineDash([3, 4]); ctx.strokeStyle = C.line;
+    for (let i = Math.max(a, 1); i <= b; i++) if (D.session[i] !== D.session[i - 1]) { const x = Math.round(X(i) - w / 2) + .5; ctx.beginPath(); ctx.moveTo(x, R.top - 4); ctx.lineTo(x, H); ctx.stroke(); }
+    ctx.setLineDash([]);
+    // 關卡
+    if (S.show.lv) {
+      for (const k of Lab.LEVELS) { const arr = D.lv[k]; ctx.strokeStyle = C[LVG(k)]; ctx.globalAlpha = .8; ctx.lineWidth = k.endsWith("poc") ? 1.3 : 1;
+        ctx.setLineDash(k.startsWith("d_") ? [4, 3] : k.startsWith("ib") ? [7, 3] : []); ctx.beginPath(); let on = false;
+        for (let i = a; i <= b; i++) { const v = arr[i]; if (i > 0 && D.session[i] !== D.session[i - 1]) on = false; if (isNaN(v)) { on = false; continue; }
+          const y = Y(v); if (!on) { ctx.moveTo(X(i) - w / 2, y); on = true; } else ctx.lineTo(X(i) - w / 2, y); ctx.lineTo(X(i) + w / 2, y); }
+        ctx.stroke(); }
+      ctx.setLineDash([]); ctx.globalAlpha = 1;
+      const li = Math.max(a, Math.min(b, Math.floor(S.x0 + S.n) - 1)); const used = [];
+      ctx.font = "10.5px " + C.body; ctx.textAlign = "right"; ctx.textBaseline = "bottom";
+      for (const k of Lab.LEVELS) { const v = D.lv[k][li]; if (isNaN(v)) continue; let y = Y(v) - 1; while (used.some(u => Math.abs(u - y) < 11)) y -= 11; used.push(y);
+        ctx.fillStyle = C[LVG(k)]; ctx.fillText(LVS[k], pw() - 4, y); }
+    }
+    // VWAP
+    if (S.show.vw) { ctx.strokeStyle = C.vwap; ctx.lineWidth = 1.4; ctx.beginPath();
+      for (let i = a; i <= b; i++) { const y = Y(D.vwap[i]); (i === a || D.session[i] !== D.session[i - 1]) ? ctx.moveTo(X(i), y) : ctx.lineTo(X(i), y); } ctx.stroke(); }
+    // 交易：目標區、止損區
+    const TR = (S.show.tr && S.strat ? S.strat.trades : []).concat(S.rp != null ? S.manual.trades : [], S.rp != null && S.manual.pos ? [openTrade()] : []);
+    const visTR = []; for (const t of TR) { const ex = t.exitIndex == null ? last : t.exitIndex; if (ex >= a && t.entryIndex <= b && t.entryIndex <= last) visTR.push(t); }
+    const xIn = t => X(t.entryIndex) + (t.atClose ? w / 2 : -w / 2);
+    const done = t => t.exitIndex != null && t.exitIndex <= last;
+    for (const t of visTR) { const x0 = xIn(t), x1 = X(done(t) ? t.exitIndex : last) + w / 2, ye = Y(t.entry);
+      if (t.stop0 != null) { const ys = Y(t.stop0); ctx.fillStyle = `rgba(${C.sl},.15)`; ctx.fillRect(x0, Math.min(ye, ys), x1 - x0, Math.abs(ys - ye)); }
+      if (t.target0 != null) { const yt = Y(t.target0); ctx.fillStyle = `rgba(${C.tp},.10)`; ctx.fillRect(x0, Math.min(ye, yt), x1 - x0, Math.abs(yt - ye)); }
+      ctx.strokeStyle = C.ink; ctx.globalAlpha = .5; ctx.setLineDash([2, 2]); ctx.beginPath(); ctx.moveTo(x0, ye); ctx.lineTo(x1, ye); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+      hot.trades.push({ t, x0, x1, y0: Math.min(ye, t.stop0 != null ? Y(t.stop0) : ye), y1: Math.max(ye, t.stop0 != null ? Y(t.stop0) : ye) }); }
+    // 指標的線（主圖）
+    const outs = [...S.outputs].filter(([k, o]) => !S.hidden.has(k) && o.out).map(([, o]) => o.out);
+    if (S.strat) outs.push(S.strat.out);
+    for (const o of outs) for (const L of o.lines) { if (L.pane === "lower") continue; drawSeries(L, a, b, Y); }
+    // K 棒／footprint
+    const tickPx = TICK / (S.yMax - S.yMin) * mainH();
+    const RT = [1, 2, 5, 10, 20, 50].find(r => r * tickPx >= 14) || 50, rowPx = RT * tickPx;
+    const fpMode = w >= 40 && RT <= 20, cw = Math.min(w * 0.84, 180);
+    for (let i = a; i <= b; i++) {
+      const o = D.open[i], h = D.high[i], l = D.low[i], c = D.close[i], col = c >= o ? C.up : C.down, x = X(i);
+      if (fpMode) {
+        const x0 = x - cw / 2, half = cw / 2, agg = new Map(), k0 = D.fpLo[i], nR = D.fpN[i], off = D.fpOff[i];
+        for (let j = 0; j < nR; j++) { const k = k0 + j, g = Math.floor(k / RT) * RT, q = agg.get(g) || [0, 0, 0]; q[0] += D.fpSell[off + j]; q[1] += D.fpBuy[off + j]; q[2] += D.fpVol[off + j]; agg.set(g, q); }
+        let mx = 1, mxD = 1, mxV = 1; for (const [, q] of agg) { mx = Math.max(mx, q[0], q[1]); mxD = Math.max(mxD, Math.abs(q[1] - q[0])); mxV = Math.max(mxV, q[2]); }
+        const style = S.fpStyle;
+        const fsz = Math.max(8, Math.min(12, rowPx - 3, half / 3.2));
+        ctx.font = fsz + "px " + C.mono;
+        const fit = v => { let t = String(v); if (ctx.measureText(t).width <= half - 5) return t;
+          t = v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 0 : 1) + "k" : t; return ctx.measureText(t).width <= half - 3 ? t : null; };
+        if (style === "delta") for (const [g, [sv, bv]] of agg) {          // delta 分布：中線往右 = 正（買多）、往左 = 負（賣多）
+          const y1 = Y((g + RT - 0.5) * TICK), hh = Y((g - 0.5) * TICK) - y1, dv = bv - sv, len = Math.abs(dv) / mxD * (half - 1);
+          ctx.fillStyle = C.grid; ctx.fillRect(x0, y1, cw, hh - 0.5);
+          ctx.fillStyle = dv >= 0 ? `rgba(${C.buy},.75)` : `rgba(${C.sell},.75)`; ctx.fillRect(dv >= 0 ? x0 + half : x0 + half - len, y1 + 1, len, Math.max(1, hh - 2.5));
+          if (rowPx >= 9) { const t = fit(Math.abs(dv)); if (t !== null) { ctx.fillStyle = C.ink; ctx.textBaseline = "middle";
+            ctx.textAlign = dv >= 0 ? "right" : "left"; ctx.fillText((dv > 0 ? "+" : dv < 0 ? "−" : "") + t, dv >= 0 ? x0 + half - 3 : x0 + half + 3, y1 + hh / 2); } } }
+        else if (style === "volume") for (const [g, q] of agg) {             // 成交量分布：從左邊往右
+          const y1 = Y((g + RT - 0.5) * TICK), hh = Y((g - 0.5) * TICK) - y1, len = q[2] / mxV * cw;
+          ctx.fillStyle = C.grid; ctx.fillRect(x0, y1, cw, hh - 0.5);
+          ctx.fillStyle = q[2] === mxV ? C.accent : C["accent-va"]; ctx.fillRect(x0, y1 + 1, len, Math.max(1, hh - 2.5));
+          if (rowPx >= 9) { const t = fit(q[2]); if (t !== null) { ctx.fillStyle = C.ink; ctx.textBaseline = "middle"; ctx.textAlign = "left"; ctx.fillText(t, x0 + 3, y1 + hh / 2); } } }
+        else for (const [g, [sv, bv]] of agg) { const y1 = Y((g + RT - 0.5) * TICK), hh = Y((g - 0.5) * TICK) - y1;
+          ctx.fillStyle = `rgba(${C.sell},${0.06 + 0.6 * sv / mx})`; ctx.fillRect(x0, y1, half - 0.5, hh - 0.5);
+          ctx.fillStyle = `rgba(${C.buy},${0.06 + 0.6 * bv / mx})`; ctx.fillRect(x0 + half + 0.5, y1, half - 0.5, hh - 0.5);
+          if (rowPx >= 9) { ctx.fillStyle = C.ink; ctx.textBaseline = "middle"; const ts = fit(sv), tb = fit(bv);
+            if (ts !== null) { ctx.textAlign = "right"; ctx.fillText(ts, x0 + half - 2, y1 + hh / 2); }
+            if (tb !== null) { ctx.textAlign = "left"; ctx.fillText(tb, x0 + half + 2, y1 + hh / 2); } } }
+        ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x0 - 5, Y(o)); ctx.lineTo(x0, Y(o)); ctx.moveTo(x0 + cw, Y(c)); ctx.lineTo(x0 + cw + 5, Y(c)); ctx.stroke();
+        const gTop = Y((Math.floor((k0 + nR - 1) / RT) * RT + RT - 0.5) * TICK), gBot = Y((Math.floor(k0 / RT) * RT - 0.5) * TICK);
+        ctx.lineWidth = 1; ctx.strokeRect(x0 - .5, gTop, cw + 1, gBot - gTop);
+        if (w >= 64) { ctx.fillStyle = C.muted; ctx.font = "10.5px " + C.mono; ctx.textAlign = "center"; ctx.textBaseline = "top";
+          ctx.fillText(`Δ ${D.delta[i] > 0 ? "+" : ""}${D.delta[i]}`, x, gBot + 4); ctx.fillText(`量 ${D.volume[i]}`, x, gBot + 17); }
+      } else {
+        ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(Math.round(x) + .5, Y(h)); ctx.lineTo(Math.round(x) + .5, Y(l)); ctx.stroke();
+        const bwid = Math.max(1, w * 0.62), y1 = Y(Math.max(o, c)), y2 = Y(Math.min(o, c)); ctx.fillStyle = col; ctx.fillRect(x - bwid / 2, y1, bwid, Math.max(1, y2 - y1));
+      }
+    }
+    // 指標的框、標記、文字
+    for (const o of outs) {
+      if (w >= 6) for (let i = a; i <= b; i++) { const bx = o.boxes.get(i); if (!bx) continue;
+        for (const q of bx) { const x0 = fpMode ? X(q.i) - cw / 2 : X(q.i) - w * .42, x1 = fpMode ? X(q.i2) + cw / 2 : X(q.i2) + w * .42;
+          const yt = Y(q.hi + TICK / 2), yb = Y(q.lo - TICK / 2); if (q.fill) { ctx.fillStyle = q.fill; ctx.fillRect(x0, yt, x1 - x0, yb - yt); }
+          ctx.strokeStyle = q.color || C.accent; ctx.lineWidth = fpMode ? q.width + .5 : 1.2; ctx.strokeRect(x0, yt, x1 - x0, yb - yt); ctx.lineWidth = 1; } }
+      for (let i = a; i <= b; i++) { const mm = o.markers.get(i); if (!mm) continue;
+        for (const q of mm) { const x = X(q.i) + (fpMode && q.shape === "circle" ? cw / 2 + 4 + q.size * 1.4 : 0), y = Y(q.price);
+          const r = q.size * Math.min(1.5, Math.max(.75, w / 12)); drawMarker(q.shape, x, y, r, q.color || C.accent, q.fill);
+          if (q.tip) hot.markers.push({ x, y, r, q }); } }
+      for (let i = a; i <= b; i++) { const ll = o.labels.get(i); if (!ll) continue;
+        for (const q of ll) { ctx.font = "11px " + C.body; ctx.fillStyle = q.color || C.ink; ctx.textAlign = "center"; ctx.textBaseline = q.above ? "bottom" : "top"; ctx.fillText(q.text, X(q.i), Y(q.price) + (q.above ? -3 : 3)); } }
+    }
+    // 交易：移動止損、進出場
+    for (const t of visTR) {
+      if (t.stopPath && t.stopPath.length) { ctx.strokeStyle = C.stopline; ctx.lineWidth = 1.5; ctx.beginPath(); let st = false;
+        for (const [k, v] of t.stopPath) { if (v == null || k > last) continue; const xa = X(k) - w / 2, xb = X(k) + w / 2, y = Y(v); if (!st) { ctx.moveTo(xa, y); st = true; } else ctx.lineTo(xa, y); ctx.lineTo(xb, y); }
+        ctx.stroke(); ctx.lineWidth = 1; }
+      const xe = xIn(t), ye = Y(t.entry), col = t.side === 1 ? C.up : C.down;
+      ctx.fillStyle = col; ctx.beginPath();
+      if (t.side === 1) { ctx.moveTo(xe - 9, ye + 6); ctx.lineTo(xe - 1, ye); ctx.lineTo(xe - 9, ye - 6); } else { ctx.moveTo(xe - 9, ye - 6); ctx.lineTo(xe - 1, ye); ctx.lineTo(xe - 9, ye + 6); }
+      ctx.fill();
+      if (!done(t)) { if (t.open) { const lab = `持倉中 ${money(t.pnl)}`; ctx.font = "700 11px " + C.body; const xx = X(last) + w / 2 + 6, yy = Y(D.close[last]);
+          ctx.fillStyle = t.pnl >= 0 ? C.up : C.down; ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillText(lab, xx + 4, yy - 14); } continue; }
+      const xx = X(t.exitIndex) + w / 2, yx = Y(t.exit), win = t.pnl > 0, be = t.reason === "保本";
+      ctx.fillStyle = C.panel; ctx.strokeStyle = win ? C.up : C.down; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(xx, yx, 4, 0, 7); ctx.fill(); ctx.stroke(); ctx.lineWidth = 1;
+      if (w >= 3) { const lab = `${t.reason} ${money(t.pnl)}`; ctx.font = (be ? "700 " : "500 ") + "11px " + C.body; const tw = ctx.measureText(lab).width;
+        ctx.fillStyle = C.panel; ctx.globalAlpha = .9; ctx.fillRect(xx + 6, yx - 9, tw + 8, 18); ctx.globalAlpha = 1;
+        const lc = be ? C.accent : (win ? C.up : C.down); ctx.strokeStyle = lc; ctx.strokeRect(xx + 6.5, yx - 8.5, tw + 7, 17);
+        ctx.fillStyle = lc; ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillText(lab, xx + 10, yx); }
+    }
+    // 重播：可拖曳的掛單、止損、停利線
+    hot.lines = [];
+    const usedY = [];
+    if (S.rp != null) for (const L of rpLines().sort((p, q) => q.price - p.price)) {
+      const y = Math.round(Y(L.price)) + .5; if (y < R.top - 4 || y > R.top + mainH()) continue;
+      ctx.strokeStyle = L.color; ctx.lineWidth = L === S.dragLine?.line ? 2.4 : 1.6; ctx.setLineDash(L.dash ? [6, 4] : []);
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(pw(), y); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1;
+      ctx.font = "600 11.5px " + C.body; const tw = ctx.measureText(L.label).width, bx0 = pw() - tw - 22;
+      let ly = y; while (usedY.some(u => Math.abs(u - ly) < 21)) ly += 21; usedY.push(ly);
+      const bx = bx0; if (ly !== y) { ctx.strokeStyle = L.color; ctx.beginPath(); ctx.moveTo(bx - 14, y); ctx.lineTo(bx - 14, ly); ctx.stroke(); }
+      const yy = ly; ctx.fillStyle = L.color; ctx.fillRect(bx, yy - 10, tw + 16, 20);
+      ctx.fillStyle = C.panel; ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillText(L.label, bx + 8, yy);
+      ctx.fillStyle = L.color; ctx.fillRect(bx - 13, yy - 10, 11, 20); ctx.fillStyle = C.panel; ctx.textAlign = "center"; ctx.fillText("⋮", bx - 7.5, yy);
+      hot.lines.push({ L, y }); if (yy !== y) hot.lines.push({ L, y: yy, lab: true });
+    }
+    ctx.restore();
+    // 下方副圖
+    if (lowerOn()) {
+      const t0 = lowTop(), t1 = lowBot(); let lo = Infinity, hi = -Infinity;
+      const ser = []; for (const [k, o] of S.outputs) if (!S.hidden.has(k) && o.out) { for (const h of o.out.hists) ser.push(h); for (const L of o.out.lines) if (L.pane === "lower") ser.push(L); }
+      for (const s of ser) for (let i = a; i <= b; i++) { const v = s.values[i]; if (v == null || isNaN(v)) continue; lo = Math.min(lo, v); hi = Math.max(hi, v); }
+      if (isFinite(lo)) {
+        if (ser.some(s => s.colorDown !== undefined || s.pane === "lower" && false)) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+        lo = Math.min(lo, 0); hi = Math.max(hi, 0); const pad = (hi - lo) * .06 || 1; lo -= pad; hi += pad;
+        const Yl = v => t0 + (hi - v) / (hi - lo) * (t1 - t0);
+        ctx.strokeStyle = C.line; ctx.beginPath(); ctx.moveTo(0, t0 - 5.5); ctx.lineTo(W, t0 - 5.5); ctx.stroke();
+        ctx.save(); ctx.beginPath(); ctx.rect(0, t0 - 4, pw(), t1 - t0 + 4); ctx.clip();
+        ctx.strokeStyle = C.grid; ctx.beginPath(); ctx.moveTo(0, Math.round(Yl(0)) + .5); ctx.lineTo(pw(), Math.round(Yl(0)) + .5); ctx.stroke();
+        for (const s of ser) {
+          if (s.pane === "lower" && s.values && !s.hasOwnProperty("colorDown")) { drawSeries(s, a, b, Yl); continue; }
+          const bwid = Math.max(1, w * 0.62);
+          for (let i = a; i <= b; i++) { const v = s.values[i]; if (v == null || isNaN(v)) continue; const y0 = Yl(0), y = Yl(v);
+            ctx.fillStyle = v >= 0 ? (s.color || C.up) : (s.colorDown || s.color || C.down); ctx.globalAlpha = .8; ctx.fillRect(X(i) - bwid / 2, Math.min(y, y0), bwid, Math.max(1, Math.abs(y - y0))); }
+          ctx.globalAlpha = 1;
+        }
+        ctx.restore();
+        ctx.fillStyle = C.muted; ctx.font = "11px " + C.mono; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+        ctx.fillText(Math.round(hi - pad).toLocaleString(), pw() + 6, Yl(hi - pad)); ctx.fillText(Math.round(lo + pad).toLocaleString(), pw() + 6, Yl(lo + pad));
+        ctx.textBaseline = "top"; ctx.fillStyle = C.muted; ctx.font = "11px " + C.body; ctx.fillText(ser.map(s => s.name).join("・"), 8, t0 - 2);
+      }
+    }
+    // 時間軸
+    ctx.fillStyle = C.panel; ctx.fillRect(0, H - R.bottom, W, R.bottom);
+    ctx.strokeStyle = C.line; ctx.beginPath(); ctx.moveTo(0, H - R.bottom + .5); ctx.lineTo(W, H - R.bottom + .5); ctx.stroke();
+    ctx.fillStyle = C.muted; ctx.font = "11px " + C.mono; ctx.textBaseline = "middle"; ctx.textAlign = "center";
+    const tfm = S.tf === "D" ? 1440 : S.tf;
+    const every = S.tf === "D" ? 1e9 : ([5, 10, 15, 30, 60, 120, 180, 360, 720, 1440, 2880, 7200].map(mm => mm / tfm).filter(e => e >= 1 && Number.isInteger(e)).find(e => e * w >= 70) || 1e9);
+    let lastLab = -1e9;
+    for (let i = a; i <= b; i++) {
+      const first = i === 0 || D.session[i] !== D.session[i - 1], mins = Math.round(D.time[i] / 60);
+      if (!first && (every * tfm >= 1440 || mins % (every * tfm) !== 0)) continue;
+      const lab = first ? D.session[i].slice(5).replace("-", "/") + " 開" : hm(D.time[i]); const x = X(i); if (x < 16 || x > pw() - 16) continue;
+      const lw = ctx.measureText(lab).width; if (x - lw / 2 < lastLab + 10) continue;
+      ctx.fillStyle = first ? C.ink : C.muted; ctx.fillText(lab, x, H - R.bottom / 2); lastLab = x + lw / 2;
+    }
+    ctx.fillStyle = C.panel; ctx.fillRect(pw(), 0, R.right, R.top - 4);
+    if (fpMode) { ctx.fillStyle = C.muted; ctx.font = "11.5px " + C.body; ctx.textAlign = "right"; ctx.textBaseline = "top";
+      const lab = { delta: "delta 分布：往右 = 主動買多、往左 = 主動賣多", volume: "成交量分布：金色最長 = 這根量最大的價位" }[S.fpStyle];
+      if (lab) { ctx.fillText(`footprint：每格 ${RT} tick（${(RT * TICK).toFixed(1)} 美元）・${lab}`, pw() - 8, 5); }
+      else
+      ctx.fillText(`footprint：每格 ${RT} tick（${(RT * TICK).toFixed(1)} 美元）・左 主動賣｜右 主動買`, pw() - 8, 5); }
+    ctx.strokeStyle = C.line; ctx.beginPath(); ctx.moveTo(pw() + .5, 0); ctx.lineTo(pw() + .5, H - R.bottom); ctx.stroke();
+    $("yfit").setAttribute("aria-pressed", String(S.yAuto));
+    const s = sessionAt(Math.max(0, Math.min(D.n - 1, Math.round(S.x0 + S.n / 2)))); if (s) $("sessSel").value = String(S.sessions.indexOf(s));
+  }
+  function drawSeries(L, a, b, Yf) {
+    ctx.strokeStyle = L.color || C.accent; ctx.lineWidth = L.width || 1.5; ctx.setLineDash(L.dash || []); ctx.beginPath(); let on = false;
+    for (let i = a; i <= b; i++) { const v = L.values[i]; if (v == null || isNaN(v) || (i > 0 && S.D.session[i] !== S.D.session[i - 1] && L.pane !== "lower" && false)) { on = false; continue; }
+      const x = X(i), y = Yf(v); if (!on) { ctx.moveTo(x, y); on = true; } else ctx.lineTo(x, y); }
+    ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1;
+  }
+  function drawMarker(shape, x, y, r, col, fill) {
+    ctx.beginPath();
+    if (shape === "up") { ctx.moveTo(x, y - r); ctx.lineTo(x + r, y + r * .8); ctx.lineTo(x - r, y + r * .8); ctx.closePath(); }
+    else if (shape === "down") { ctx.moveTo(x, y + r); ctx.lineTo(x + r, y - r * .8); ctx.lineTo(x - r, y - r * .8); ctx.closePath(); }
+    else if (shape === "diamond") { ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.closePath(); }
+    else if (shape === "square") { ctx.rect(x - r, y - r, 2 * r, 2 * r); }
+    else ctx.arc(x, y, r, 0, Math.PI * 2);
+    if (fill) { ctx.globalAlpha = .3; ctx.fillStyle = col; ctx.fill(); ctx.globalAlpha = 1; }
+    ctx.strokeStyle = col; ctx.lineWidth = 1.6; ctx.stroke(); ctx.lineWidth = 1;
+  }
+
+  // ======================= 互動 =======================
+  function zoomX(f, cx) { const i = cx / bw() + S.x0; S.n *= f; clampX(); S.x0 = i - cx / bw(); draw(); }
+  function zoomY(f, cy) { const p = S.yMax - (cy - R.top) / mainH() * (S.yMax - S.yMin); S.yAuto = false;
+    S.yMin = p - (p - S.yMin) * f; S.yMax = p + (S.yMax - p) * f; if (S.yMax - S.yMin < .6) { const m = (S.yMax + S.yMin) / 2; S.yMin = m - .3; S.yMax = m + .3; } }
+  cv.addEventListener("wheel", e => { if (!S.D) return; e.preventDefault(); const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    if (x > pw()) { zoomY(Math.exp(e.deltaY * .0015), y); draw(); return; }
+    if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) { S.x0 += e.deltaX / bw(); draw(); return; }
+    zoomX(Math.exp(e.deltaY * .0015), x); }, { passive: false });
+  const ptr = new Map(); let drag = null;
+  const Pof = y => S.yMax - (y - R.top) / mainH() * (S.yMax - S.yMin);
+  const snap = p => Math.round(p / TICK) / 10;
+  function lineAt(x, y) { if (S.rp == null || !hot.lines || x > pw()) return null; let best = null;
+    for (const h of hot.lines) { const d = Math.abs(h.y - y); if (d <= 7 && (!best || d < best.d)) best = { L: h.L, d }; } return best && best.L; }
+  cv.addEventListener("pointerdown", e => { if (!S.D) return;
+    const r0 = cv.getBoundingClientRect(), L = lineAt(e.clientX - r0.left, e.clientY - r0.top);
+    if (L && ptr.size === 0) { cv.setPointerCapture(e.pointerId); ptr.set(e.pointerId, { x: e.clientX, y: e.clientY }); S.dragLine = { line: L }; hideTip(); return; }
+    cv.setPointerCapture(e.pointerId); ptr.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const r = cv.getBoundingClientRect(), pts = [...ptr.values()];
+    drag = { x: e.clientX, y: e.clientY, x0: S.x0, y0: [S.yMin, S.yMax], axis: e.clientX - r.left > pw(), cy: e.clientY - r.top, n: S.n,
+      d: pts.length === 2 ? Math.abs(pts[0].x - pts[1].x) : null, moved: false }; hideTip(); });
+  cv.addEventListener("pointermove", e => {
+    const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    if (ptr.has(e.pointerId)) ptr.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (S.dragLine) { moveLine(S.dragLine.line, snap(Pof(y))); updateRp(); draw(); return; }
+    cv.style.cursor = lineAt(x, y) ? "ns-resize" : (S.pick ? "copy" : "");
+    if (drag && ptr.size === 2 && drag.d) { const v = [...ptr.values()], d = Math.abs(v[0].x - v[1].x) || 1, cx = (v[0].x + v[1].x) / 2 - r.left, ci = cx / bw() + S.x0;
+      S.n = drag.n * drag.d / d; clampX(); S.x0 = ci - cx / bw(); drag.moved = true; draw(); return; }
+    if (drag && ptr.size === 1) {
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 3) { drag.moved = true; cv.classList.add("drag"); }
+      if (drag.axis) { [S.yMin, S.yMax] = drag.y0; zoomY(Math.exp(dy * .006), drag.cy); draw(); return; }
+      S.x0 = drag.x0 - dx / bw();
+      if (!S.yAuto) { const dp = dy / mainH() * (drag.y0[1] - drag.y0[0]); S.yMin = drag.y0[0] + dp; S.yMax = drag.y0[1] + dp; }
+      draw(); return;
+    }
+    hover(x, y);
+  });
+  const endPtr = e => {
+    if (S.dragLine) { S.dragLine = null; ptr.delete(e.pointerId); draw(); return; }
+    if (S.pick && drag && !drag.moved && e.type === "pointerup") { const r = cv.getBoundingClientRect(), i = Iof(e.clientX - r.left);
+      if (i >= 1 && i < S.D.n) startReplay(i); }
+    ptr.delete(e.pointerId); if (!ptr.size) { drag = null; cv.classList.remove("drag"); } };
+  cv.addEventListener("pointerup", endPtr); cv.addEventListener("pointercancel", endPtr);
+  cv.addEventListener("pointerleave", () => { hideTip(); });
+  cv.addEventListener("dblclick", () => { S.yAuto = true; draw(); });
+  cv.addEventListener("keydown", e => { if (!S.D) return; const k = e.key;
+    if (S.rp != null && (k === "ArrowRight" && e.shiftKey)) { stepReplay(1); e.preventDefault(); return; }
+    if (S.rp != null && k === " ") { togglePlay(); e.preventDefault(); return; }
+    if (k === "ArrowLeft") { S.x0 -= Math.max(1, S.n * .1); draw(); } else if (k === "ArrowRight") { S.x0 += Math.max(1, S.n * .1); draw(); }
+    else if (k === "+" || k === "=") zoomX(.7, pw() / 2); else if (k === "-") zoomX(1.4, pw() / 2); else return; e.preventDefault(); });
+  function hover(x, y) {
+    if (!S.D) return; const D = S.D, i = Iof(x);
+    if (i >= 0 && i <= lastBar()) info.textContent = `${md(D.time[i])} ${hm(D.time[i])}  開 ${D.open[i].toFixed(1)}  高 ${D.high[i].toFixed(1)}  低 ${D.low[i].toFixed(1)}  收 ${D.close[i].toFixed(1)}  量 ${D.volume[i]}  delta ${D.delta[i] > 0 ? "+" : ""}${D.delta[i]}`;
+    const m = hot.markers.find(h => Math.hypot(h.x - x, h.y - y) <= h.r + 3);
+    if (m) return showTip(m.q.tip, x, y);
+    const t = hot.trades.find(h => x >= h.x0 && x <= h.x1 && y >= h.y0 - 4 && y <= h.y1 + 4);
+    if (t && t.t.exitIndex != null && t.t.exitIndex <= lastBar()) { const q = t.t, inf = q.info || {};
+      return showTip(`${q.side === 1 ? "做多" : "做空"}${q.viaReverse ? "（反手）" : ""}${q.tag ? "・" + q.tag : ""}\n進場 ${fmtDT(D.time[q.entryIndex])}  ${q.entry.toFixed(1)}\n初始止損 ${q.stop0 != null ? q.stop0.toFixed(1) : "—"}${inf.stopKind ? "（" + inf.stopKind + "）" : ""}　目標 ${q.target0 != null ? q.target0.toFixed(1) : "—"}\n出場 ${fmtDT(D.time[q.exitIndex])}  ${q.exit.toFixed(1)}・${q.reason}\n損益 ${money(q.pnl)}（${isFinite(q.R) ? q.R.toFixed(2) : "—"}R）`, x, y); }
+    hideTip();
+  }
+  function showTip(text, x, y) { tip.textContent = text; tip.hidden = false; const tw = tip.offsetWidth, th = tip.offsetHeight;
+    tip.style.left = Math.min(W - tw - 8, Math.max(8, x + 14)) + "px"; tip.style.top = Math.min(H - th - 8, Math.max(8, y - th - 10)) + "px"; }
+  function hideTip() { tip.hidden = true; }
+  function focusTrade(t) {
+    const span = t.exitIndex - t.entryIndex + 1; S.n = Math.max(span + 16, 24); S.x0 = t.entryIndex - 8; clampX();
+    const D = S.D, ps = [t.entry, t.exit]; if (t.stop0 != null) ps.push(t.stop0);
+    for (let i = Math.max(0, t.entryIndex - 8); i <= Math.min(D.n - 1, t.exitIndex + 8); i++) ps.push(D.high[i], D.low[i]);
+    const lo = Math.min(...ps), hi = Math.max(...ps), pad = (hi - lo) * .08; S.yAuto = false; S.yMin = lo - pad; S.yMax = hi + pad; draw();
+    cv.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+  function toFootprint() { if (!S.D) return; const c = S.x0 + S.n / 2; S.n = Math.max(2, Math.floor(pw() / 130)); S.x0 = c - S.n / 2; S.yAuto = true; draw(); }
+
+  // ======================= 重播 =======================
+  const SPEEDS = [1, 2, 4, 8, 16];
+  function openTrade() {
+    const p = S.manual.pos, px = S.D.close[lastBar()];
+    return { side: p.side, entryIndex: p.entryIndex, atClose: p.atClose !== false, exitIndex: null, entry: p.entry, exit: px, stop0: p.stop0, target0: p.target0,
+      pnl: (p.side * (px - p.entry) - 2 * TICK) * 10 * p.qty, stopPath: p.stopPath.concat([[lastBar(), p.stop]]), open: true, tag: "手動" };
+  }
+  function orderType(o) { const c = S.D.close[S.rp]; return o.side === 1 ? (o.price <= c ? "限價" : "停損") : (o.price >= c ? "限價" : "停損"); }
+  function rpLines() {
+    const out = [], o = S.manual.order, p = S.manual.pos;
+    const pnlAt = (side, entry, qty, px) => (side * (px - entry) - 2 * TICK) * 10 * qty;
+    if (o) {
+      out.push({ kind: "entry", own: "order", price: o.price, color: o.side === 1 ? C.up : C.down, dash: true,
+        label: `${o.side === 1 ? "買進" : "賣出"}${orderType(o)} ${o.price.toFixed(1)}・${o.qty} 口` });
+      if (o.stop != null) out.push({ kind: "stop", own: "order", price: o.stop, color: C.down, dash: true, label: `止損 ${o.stop.toFixed(1)}（${money(pnlAt(o.side, o.price, o.qty, o.stop))}）` });
+      if (o.target != null) out.push({ kind: "target", own: "order", price: o.target, color: C.up, dash: true, label: `停利 ${o.target.toFixed(1)}（${money(pnlAt(o.side, o.price, o.qty, o.target))}）` });
+    }
+    if (p) {
+      if (p.stop != null) out.push({ kind: "stop", own: "pos", price: p.stop, color: C.down, label: `${p.be ? "保本" : "止損"} ${p.stop.toFixed(1)}（${money(pnlAt(p.side, p.entry, p.qty, p.stop))}）` });
+      if (p.target != null) out.push({ kind: "target", own: "pos", price: p.target, color: C.up, label: `停利 ${p.target.toFixed(1)}（${money(pnlAt(p.side, p.entry, p.qty, p.target))}）` });
+    }
+    return out;
+  }
+  function moveLine(L, px) {
+    // 停利一定要在進場價的獲利那一邊；掛單的止損一定要在虧損那一邊（部位的止損可以拉過進場價當移動止損）
+    const clampT = (side, e, v) => side === 1 ? Math.max(v, snap(e + TICK)) : Math.min(v, snap(e - TICK));
+    const clampS = (side, e, v) => side === 1 ? Math.min(v, snap(e - TICK)) : Math.max(v, snap(e + TICK));
+    if (L.own === "order") { const o = S.manual.order; if (!o) return;
+      if (L.kind === "entry") { const d = px - o.price; o.price = px; if (o.stop != null) o.stop = snap(o.stop + d); if (o.target != null) o.target = snap(o.target + d); }
+      else if (L.kind === "stop") o.stop = clampS(o.side, o.price, px); else o.target = clampT(o.side, o.price, px);
+    } else { const p = S.manual.pos; if (!p) return;
+      if (L.kind === "stop") { p.stop = px; p.be = p.side * (px - p.entry) >= 0; } else p.target = clampT(p.side, p.entry, px); }
+  }
+  function placeOrder(side) {
+    if (S.rp == null) return;
+    if (S.manual.pos) { rpMsg("手上已經有部位，先平倉再掛單。", true); return; }
+    const c = S.D.close[S.rp], qty = Math.max(1, Math.round(+$("qty").value || 1)), sl = +$("slT").value || 0, tp = +$("tpT").value || 0;
+    const price = snap(c - side * 10 * TICK);
+    S.manual.order = { side, qty, price, stop: sl > 0 ? snap(price - side * sl * TICK) : null, target: tp > 0 ? snap(price + side * tp * TICK) : null };
+    rpMsg(`已掛${side === 1 ? "買" : "賣"}單：把圖上的虛線拖到你要的價位（止損、停利會跟著移動，也可以單獨拖）。`);
+    updateRp(); draw();
+  }
+  function checkOrder(i) {
+    const o = S.manual.order, D = S.D; if (!o || S.manual.pos) return;
+    const lim = orderType(o) === "限價"; let px = null;
+    if (o.side === 1) { if (lim && D.low[i] <= o.price) px = Math.min(o.price, D.open[i]); if (!lim && D.high[i] >= o.price) px = Math.max(o.price, D.open[i]); }
+    else { if (lim && D.high[i] >= o.price) px = Math.max(o.price, D.open[i]); if (!lim && D.low[i] <= o.price) px = Math.min(o.price, D.open[i]); }
+    if (px == null) return;
+    S.manual.order = null;
+    S.manual.pos = { side: o.side, qty: o.qty, entry: px, entryIndex: i, atClose: false, stop: o.stop, target: o.target, stop0: o.stop, target0: o.target,
+      risk: o.stop != null ? Math.abs(px - o.stop) : null, stopPath: [[i, o.stop]], be: false };
+    rpMsg(`${o.side === 1 ? "買單" : "賣單"}成交 @ ${px.toFixed(1)}`);
+    // 成交那根如果也碰到止損，保守地算止損（同一根看不出先後）
+    const p = S.manual.pos;
+    if (p.stop != null && (p.side === 1 ? D.low[i] <= p.stop : D.high[i] >= p.stop)) closeManual(p.stop, "止損", i);
+  }
+  function rpMsg(t, err) { $("rpMsg").textContent = t || ""; $("rpMsg").classList.toggle("neg", !!err); }
+  function startReplay(i) {
+    S.pick = false; $("rpBtn").setAttribute("aria-pressed", "true"); cv.style.cursor = "";
+    S.rp = i; S.manual.pos = null; S.manual.order = null; pausePlay();
+    status(`<b>${S.range[0] === S.range[1] ? S.range[0] : S.range.join("～")}</b>・重播中`);
+    $("rpBar").hidden = false; S.x0 = i + 1 - S.n * 0.75; S.yAuto = true;
+    rpMsg("按「下一根」或「播放」往前走；用下面的按鈕下單（成交在目前這根的收盤價）。");
+    updateRp(); draw();
+  }
+  function stopReplay() {
+    pausePlay();
+    if (S.manual.pos) closeManual(S.D.close[S.rp], "結束重播", S.rp);
+    S.manual.order = null;
+    S.rp = null; S.pick = false; $("rpBar").hidden = true; $("rpBtn").setAttribute("aria-pressed", "false"); cv.style.cursor = "";
+    draw();
+  }
+  function stepReplay(k) {
+    if (S.rp == null) return;
+    for (let s = 0; s < k; s++) {
+      if (S.rp >= S.D.n - 1) { pausePlay(); rpMsg("已經到資料最後一根。"); break; }
+      S.rp++; checkManual(S.rp); checkOrder(S.rp);
+    }
+    const w = bw(); if (X(S.rp) > pw() * 0.86 || X(S.rp) < 0) S.x0 = S.rp + 1 - S.n * 0.7;
+    updateRp(); draw();
+  }
+  function togglePlay() { if (S.playing) pausePlay(); else { S.playing = setInterval(() => stepReplay(1), 1000 / SPEEDS[+$("rpSpeed").value]); $("rpPlay").textContent = "⏸ 暫停"; } }
+  function pausePlay() { if (S.playing) clearInterval(S.playing); S.playing = null; $("rpPlay").textContent = "▶ 播放"; }
+  function checkManual(i) {
+    const p = S.manual.pos, D = S.D; if (!p || i <= p.entryIndex) return;
+    p.stopPath.push([i, p.stop]);
+    if (p.stop != null && (p.side === 1 ? D.low[i] <= p.stop : D.high[i] >= p.stop)) {
+      const gap = p.side === 1 ? D.open[i] < p.stop : D.open[i] > p.stop;
+      closeManual(gap ? D.open[i] : p.stop, p.be ? "保本" : "止損", i);
+    } else if (p.target != null && (p.side === 1 ? D.high[i] >= p.target : D.low[i] <= p.target)) {
+      const gap = p.side === 1 ? D.open[i] > p.target : D.open[i] < p.target;
+      closeManual(gap ? D.open[i] : p.target, "停利", i);
+    }
+  }
+  function closeManual(px, reason, i) {
+    const p = S.manual.pos; if (!p) return;
+    const pnlPt = p.side * (px - p.entry) - 2 * TICK;
+    S.manual.trades.push({ side: p.side, entryIndex: p.entryIndex, exitIndex: i, atClose: p.atClose !== false, entry: p.entry, exit: px, stop0: p.stop0, target0: p.target0,
+      reason, pnlPt, pnl: pnlPt * 10 * p.qty, R: p.risk ? pnlPt / p.risk : NaN, stopPath: p.stopPath.concat([[i, p.stop]]), tag: `手動 ${p.qty} 口` });
+    S.manual.pos = null;
+    rpMsg(`${reason}：${money(pnlPt * 10 * p.qty)}`);
+    renderManual();
+  }
+  function manualOrder(side) {
+    if (S.rp == null) return;
+    const D = S.D, i = S.rp, px = D.close[i], p = S.manual.pos;
+    if (p && p.side === side) { rpMsg("已經有同方向的單了。", true); return; }
+    S.manual.order = null;
+    if (p) closeManual(px, "反手平倉", i);
+    const qty = Math.max(1, Math.round(+$("qty").value || 1)), sl = +$("slT").value || 0, tp = +$("tpT").value || 0;
+    const stop = sl > 0 ? Math.round((px - side * sl * TICK) * 10) / 10 : null, target = tp > 0 ? Math.round((px + side * tp * TICK) * 10) / 10 : null;
+    S.manual.pos = { side, qty, entry: px, entryIndex: i, stop, target, stop0: stop, target0: target, risk: stop != null ? Math.abs(px - stop) : null, stopPath: [], be: false };
+    rpMsg(`${side === 1 ? "買進" : "賣出"} ${qty} 口 @ ${px.toFixed(1)}${stop != null ? "・止損 " + stop.toFixed(1) : ""}${target != null ? "・停利 " + target.toFixed(1) : ""}`);
+    updateRp(); draw();
+  }
+  function updateRp() {
+    if (S.rp == null) return; const D = S.D, i = S.rp, p = S.manual.pos;
+    $("rpTime").textContent = `${D.session[i].slice(5).replace("-", "/")} 交易日・${fmtDT(D.time[i])}・收 ${D.close[i].toFixed(1)}`;
+    if (p) { const u = (p.side * (D.close[i] - p.entry) - 2 * TICK) * 10 * p.qty;
+      $("posInfo").innerHTML = `${p.side === 1 ? "多" : "空"} ${p.qty} 口 @ ${p.entry.toFixed(1)}・止損 ${p.stop != null ? p.stop.toFixed(1) : "—"}・停利 ${p.target != null ? p.target.toFixed(1) : "—"}・未實現 <b class="${u >= 0 ? "pos" : "neg"}">${money(u)}</b>`; }
+    else { const o = S.manual.order;
+      $("posInfo").textContent = o ? `掛單：${o.side === 1 ? "買進" : "賣出"}${orderType(o)} ${o.qty} 口 @ ${o.price.toFixed(1)}・止損 ${o.stop != null ? o.stop.toFixed(1) : "—"}・停利 ${o.target != null ? o.target.toFixed(1) : "—"}` : "沒有部位"; }
+    $("bClose").disabled = !p; $("bBE").disabled = !p; $("bCancel").disabled = !S.manual.order;
+  }
+  function renderManual() {
+    const T = S.manual.trades; $("manBody").hidden = !T.length;
+    if (!T.length) return;
+    const st = Lab.stats(T, S.D); S.manual.stats = st;
+    $("mStats").innerHTML = statsHtml(st);
+    $("mReasons").innerHTML = Object.entries(st.reasons).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<span>${esc(k)} ${v}</span>`).join("");
+    $("mTlist").innerHTML = T.map((t, j) => `<tr class="click" data-j="${j}"><td class="mono">${fmtDT(S.D.time[t.entryIndex])}</td><td class="${t.side === 1 ? "pos" : "neg"}">${t.side === 1 ? "做多" : "做空"}</td>
+      <td>${esc(t.tag)}</td><td class="num">${t.entry.toFixed(1)}</td><td class="num">${t.exit.toFixed(1)}</td><td class="${t.reason === "保本" ? "be" : ""}">${esc(t.reason)}</td>
+      <td class="num ${t.pnl > 0 ? "pos" : t.pnl < 0 ? "neg" : ""}">${money(t.pnl)}</td><td class="num">${isFinite(t.R) ? t.R.toFixed(2) : "—"}</td></tr>`).join("");
+    drawEquity(); updateRp();
+  }
+  $("mTlist").addEventListener("click", e => { const tr = e.target.closest("tr[data-j]"); if (tr) focusTrade(S.manual.trades[+tr.dataset.j]); });
+  $("rpBtn").onclick = () => {
+    if (!S.D) return;
+    if (S.rp != null) { stopReplay(); return; }
+    S.pick = !S.pick; $("rpBtn").setAttribute("aria-pressed", String(S.pick)); cv.style.cursor = S.pick ? "copy" : "";
+    status(S.pick ? "點圖上的一根 K 棒當重播起點（那根之後的都會先藏起來）。" : `<b>${S.range[0] === S.range[1] ? S.range[0] : S.range.join("～")}</b>`);
+  };
+  $("rpPlay").onclick = togglePlay;
+  $("rpStep").onclick = () => stepReplay(1);
+  $("rpSpeed").onchange = () => { if (S.playing) { pausePlay(); togglePlay(); } };
+  $("rpEnd").onclick = stopReplay;
+  $("bBuy").onclick = () => manualOrder(1);
+  $("bLimBuy").onclick = () => placeOrder(1);
+  $("bLimSell").onclick = () => placeOrder(-1);
+  $("bCancel").onclick = () => { S.manual.order = null; rpMsg("已取消掛單。"); updateRp(); draw(); };
+  $("bSell").onclick = () => manualOrder(-1);
+  $("bClose").onclick = () => { if (S.manual.pos) { closeManual(S.D.close[S.rp], "手動平倉", S.rp); updateRp(); draw(); } };
+  $("bBE").onclick = () => { const p = S.manual.pos; if (!p) return; const be = p.entry + p.side * 2 * TICK;
+    p.stop = p.stop == null ? be : (p.side === 1 ? Math.max(p.stop, be) : Math.min(p.stop, be)); p.be = true; rpMsg(`止損移到 ${p.stop.toFixed(1)}`); updateRp(); draw(); };
+  let clrArmed = false;
+  $("mClear").onclick = () => { if (!clrArmed) { clrArmed = true; $("mClear").textContent = "再按一次確認"; setTimeout(() => { clrArmed = false; $("mClear").textContent = "清除重播交易"; }, 2500); return; }
+    clrArmed = false; $("mClear").textContent = "清除重播交易"; S.manual.trades = []; renderManual(); draw(); };
+
+  // 週期
+  const TFS = [5, 10, 15, 30, 60, 120, 240, "D"];
+  const tfName = t => t === "D" ? "日 K" : t >= 60 ? (t / 60) + " 小時" : t + " 分";
+  function fillTf() {
+    const list = TFS.includes(S.tf) ? TFS : TFS.concat([S.tf]);
+    $("tfSel").innerHTML = list.map(t => `<option value="${t}">${tfName(t)}</option>`).join("") + `<option value="custom">自訂…</option>`;
+    $("tfSel").value = String(S.tf);
+  }
+  function setTf(t) {
+    if (!S.D5) return;
+    const center = S.D ? S.D.time[Math.max(0, Math.min(S.D.n - 1, Math.round(S.x0 + S.n / 2)))] : null;
+    const widthMin = S.D ? S.n * (S.tf === "D" ? 1440 : S.tf) : 0;
+    if (S.rp != null) stopReplay();
+    S.tf = t; store.set("lab.tf", t); fillTf();
+    S.D = Lab.aggregate(S.D5, t); buildSessions();
+    S.strat = null; renderResults();
+    const tm = t === "D" ? 1440 : t; S.n = Math.max(20, Math.min(S.D.n, widthMin ? Math.round(widthMin / tm) : 120));
+    let ci = 0; if (center != null) { while (ci < S.D.n - 1 && S.D.time[ci + 1] <= center) ci++; }
+    S.x0 = ci - S.n / 2; S.yAuto = true;
+    runIndicators();
+    status(`<b>${S.range[0] === S.range[1] ? S.range[0] : S.range.join("～")}</b>・${tfName(t)}・${S.D.n.toLocaleString()} 根 K 棒`);
+  }
+  $("tfSel").onchange = () => {
+    const v = $("tfSel").value;
+    if (v === "custom") { $("tfRow").hidden = false; $("tfIn").value = typeof S.tf === "number" ? S.tf : 5; $("tfIn").focus(); $("tfSel").value = String(S.tf); return; }
+    setTf(v === "D" ? "D" : +v);
+  };
+  $("tfOk").onclick = () => { const v = Math.round(+$("tfIn").value);
+    if (!(v >= 5) || v % 5) { $("tfMsg").textContent = "要是 5 的倍數，例如 25、45、90。"; return; }
+    $("tfMsg").textContent = ""; $("tfRow").hidden = true; setTf(v); };
+  $("tfIn").addEventListener("keydown", e => { if (e.key === "Enter") $("tfOk").click(); if (e.key === "Escape") $("tfRow").hidden = true; });
+  fillTf();
+
+  // 工具列
+  $("load").onclick = loadRange;
+  $("sessSel").onchange = () => { const s = S.sessions[+$("sessSel").value]; if (s) showSession(s); };
+  $("prevS").onclick = () => { const k = +$("sessSel").value; if (k > 0) showSession(S.sessions[k - 1]); };
+  $("nextS").onclick = () => { const k = +$("sessSel").value; if (k < S.sessions.length - 1) showSession(S.sessions[k + 1]); };
+  const tog = (id, key) => { $(id).onclick = () => { S.show[key] = !S.show[key]; $(id).setAttribute("aria-pressed", String(S.show[key])); draw(); }; };
+  tog("tLV", "lv"); tog("tVW", "vw"); tog("tTR", "tr");
+  $("tTZ").onclick = () => { S.ny = !S.ny; $("tTZ").setAttribute("aria-pressed", String(S.ny)); draw(); renderResults(); };
+  $("zin").onclick = () => zoomX(.6, pw() / 2); $("zout").onclick = () => zoomX(1.6, pw() / 2);
+  $("yfit").onclick = () => { S.yAuto = true; draw(); };
+  $("fpBtn").onclick = toFootprint;
+  $("fpStyle").value = S.fpStyle;
+  $("fpStyle").onchange = () => { S.fpStyle = $("fpStyle").value; store.set("lab.fpStyle", S.fpStyle); draw(); };
+
+  // ======================= 啟動 =======================
+  readTheme();
+  setupEditor(); fillScriptSel();
+  openScript(getScript(store.get("lab.open", "金框泡泡")) ? store.get("lab.open", "金框泡泡") : "金框泡泡");
+  renderChips();
+  new ResizeObserver(() => { resize(); drawEquity(); }).observe(cv);
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { readTheme(); draw(); drawEquity(); });
+  new MutationObserver(() => { readTheme(); draw(); drawEquity(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  resize();
+  init();
+})();
+
+</script>
+
+<script type="module">
+import { onUser, userChip } from "./js/fb.js";
+onUser((u, p) => { if (!u) { location.replace("index.html"); return; } userChip(document.getElementById("meBox"), u, p); });
+</script>
+</body></html>

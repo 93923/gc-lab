@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GC 足跡實驗室｜討論室</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="css/common.css">
+<style>
+/* 討論室：左邊是討論室和好友清單，右邊是對話。顏色沿用實驗室的紙白底和金色 */
+:root{color-scheme:light;--bg:#f4f2ec;--panel:#fffdf8;--sunk:#f8f6f0;--ink:#1d2026;--muted:#6a665d;--line:#d9d3c6;
+  --accent:#a8771f;--soft:rgba(168,119,31,.14);--up:#1c9566;--down:#d1453b;--focus:#2b66c9;--mine:#f3e7cf;
+  --f-body:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;--f-mono:"IBM Plex Mono",ui-monospace,Menlo,monospace}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#131519;--panel:#1a1d22;--sunk:#16181c;--ink:#e7e3da;--muted:#9c978c;--line:#343840;
+  --accent:#d8a849;--soft:rgba(216,168,73,.14);--up:#3cc28b;--down:#ef6a5f;--focus:#6aa1ff;--mine:#3a3020}}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 var(--f-body);display:grid;grid-template-rows:auto minmax(0,1fr)}
+button,input,textarea{font:inherit;color:var(--ink)}
+button{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 12px;min-height:40px;cursor:pointer}
+button:hover{border-color:var(--muted)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+button.link{border:0;background:none;color:var(--muted);min-height:32px;padding:2px 6px;font-size:13px}
+button:focus-visible,input:focus-visible,textarea:focus-visible,a:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+input,textarea{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:16px}
+
+.top{background:var(--panel);border-bottom:1px solid var(--line)}
+.topin{max-width:1400px;margin:0 auto;padding:8px 16px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink)}
+.mark{width:32px;height:32px;border-radius:7px;background:var(--accent);color:var(--panel);display:grid;place-items:center;font:600 13px var(--f-mono)}
+.brand b{font-size:16px;letter-spacing:.04em}
+.left{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+
+.app{max-width:1400px;width:100%;margin:0 auto;padding:12px 16px;display:grid;grid-template-columns:300px minmax(0,1fr);gap:12px;min-height:0}
+.side,.room{background:var(--panel);border:1px solid var(--line);border-radius:12px;min-height:0}
+.side{overflow:auto;padding:14px;display:grid;gap:18px;align-content:start}
+.side h3{margin:0 0 6px;font-size:13px;color:var(--muted);font-weight:500}
+.code{display:flex;align-items:center;gap:8px;background:var(--sunk);border:1px dashed var(--accent);border-radius:10px;padding:8px 10px}
+.code b{font:600 22px var(--f-mono);letter-spacing:.12em;color:var(--accent);flex:1}
+.list{display:grid;gap:2px}
+.item{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:0;background:none;border-radius:8px;padding:8px 10px;min-height:44px}
+.item:hover{background:var(--sunk)}
+.item[aria-current=true]{background:var(--soft);font-weight:700}
+.item .ic{width:28px;height:28px;border-radius:7px;background:var(--sunk);border:1px solid var(--line);display:grid;place-items:center;font:600 13px var(--f-mono);color:var(--accent);flex:none}
+.item small{display:block;color:var(--muted);font-weight:400;font-size:12px;line-height:1.3}
+.addf{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+.addf input{text-transform:uppercase;font-family:var(--f-mono);letter-spacing:.1em}
+.msg{font-size:13px;min-height:1.2em}
+.msg.err{color:var(--down)}.msg.ok{color:var(--up)}
+.req{display:flex;align-items:center;gap:8px;padding:6px 0}
+.req span.n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.req button{min-height:34px;padding:2px 10px;font-size:13px}
+.empty{color:var(--muted);font-size:13px}
+
+.room{display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden}
+.rhead{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--sunk)}
+.rhead h2{margin:0;font-size:17px;flex:1}
+.rhead p{margin:0;color:var(--muted);font-size:13px}
+#back{display:none}
+.feed{overflow:auto;padding:14px;display:flex;flex-direction:column;gap:10px}
+.m{display:flex;gap:10px;align-items:flex-start;max-width:78%}
+.m .b{background:var(--sunk);border:1px solid var(--line);border-radius:4px 12px 12px 12px;padding:6px 12px}
+.m .h{font-size:12px;color:var(--muted);display:flex;gap:8px;align-items:center}
+.m .h b{color:var(--ink);font-weight:700}
+.m .t{white-space:pre-wrap;overflow-wrap:anywhere}
+.m.mine{align-self:flex-end;flex-direction:row-reverse}
+.m.mine .b{background:var(--mine);border-color:transparent;border-radius:12px 4px 12px 12px}
+.m.mine .h{justify-content:flex-end}
+.day{align-self:center;font-size:12px;color:var(--muted);background:var(--sunk);border-radius:999px;padding:2px 10px}
+.send{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:10px 14px;border-top:1px solid var(--line)}
+.send textarea{resize:none;height:44px;max-height:140px}
+.hint{font-size:12px;color:var(--muted);padding:0 14px 8px}
+.wait{display:grid;place-items:center;color:var(--muted);height:100%}
+
+@media (max-width:760px){
+  .app{grid-template-columns:minmax(0,1fr);padding:8px}
+  body.inroom .side{display:none}
+  body:not(.inroom) .room{display:none}
+  #back{display:inline-flex}
+  .m{max-width:92%}
+}
+</style>
+</head>
+<body>
+<header class="top"><div class="topin">
+  <div class="left">
+    <a class="brand" href="lab.html"><span class="mark" aria-hidden="true">GC</span><b>GC 足跡實驗室</b></a>
+    <nav class="gnav" aria-label="網站"><a href="index.html?tour=1">新手教學</a><a href="lab.html">實驗室</a><a href="chat.html" aria-current="page">討論室</a></nav>
+  </div>
+  <span id="meBox"></span>
+</div></header>
+
+<div class="app">
+  <aside class="side" aria-label="討論室和好友">
+    <div>
+      <h3>我的好友代碼</h3>
+      <div class="code"><b id="myCode">······</b><button id="copyCode" type="button">複製</button></div>
+      <p class="empty" style="margin:6px 0 0">把代碼給朋友，對方輸入後你按接受，就成為好友。</p>
+    </div>
+    <div>
+      <h3>公開討論室</h3>
+      <div class="list" id="rooms"></div>
+    </div>
+    <div>
+      <h3>好友</h3>
+      <div class="list" id="friends"><p class="empty">還沒有好友。</p></div>
+    </div>
+    <div>
+      <h3>加好友</h3>
+      <form class="addf" id="addForm" autocomplete="off">
+        <input id="addCode" maxlength="6" placeholder="輸入好友代碼" aria-label="好友代碼">
+        <button class="primary" type="submit">送出</button>
+      </form>
+      <div class="msg" id="addMsg" aria-live="polite"></div>
+    </div>
+    <div id="inBox" hidden>
+      <h3>收到的邀請</h3>
+      <div id="incoming"></div>
+    </div>
+    <div id="outBox" hidden>
+      <h3>已送出的邀請</h3>
+      <div id="outgoing"></div>
+    </div>
+  </aside>
+
+  <section class="room" aria-label="對話">
+    <div class="rhead">
+      <button id="back" type="button" aria-label="回到清單">‹</button>
+      <div style="flex:1"><h2 id="rTitle">選一個討論室</h2><p id="rSub"></p></div>
+      <button id="unfriend" class="link" type="button" hidden>刪除好友</button>
+    </div>
+    <div class="feed" id="feed" aria-live="polite"><div class="wait">載入中…</div></div>
+    <form class="send" id="sendForm">
+      <textarea id="text" maxlength="1000" placeholder="輸入訊息" aria-label="訊息" disabled></textarea>
+      <button class="primary" type="submit" id="sendBtn" disabled>送出</button>
+    </form>
+    <div class="hint">Enter 送出，Shift＋Enter 換行。訊息所有登入的會員都看得到（好友私訊只有你們兩個看得到），請注意用字。</div>
+  </section>
+</div>
+
+<script type="module">
+import { db, onUser, userChip, profile, avatar } from "./js/fb.js";
+import { collection, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, query, where, orderBy, limitToLast, onSnapshot, serverTimestamp }
+  from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const $ = id => document.getElementById(id);
+const ROOMS = [
+  { id: "lobby", name: "大廳", sub: "什麼都可以聊", ic: "大" },
+  { id: "strategy", name: "策略討論", sub: "分享你的策略和回測結果", ic: "策" },
+  { id: "footprint", name: "footprint 研究", sub: "看到有趣的 K 棒就貼上來", ic: "足" },
+  { id: "newbie", name: "新手發問", sub: "看不懂的地方都可以問", ic: "問" }
+];
+let me = null, cur = null, unsubFeed = null;
+const friends = new Map();   // uid -> 邀請文件 id
+
+const say = (t, cls) => { $("addMsg").textContent = t; $("addMsg").className = "msg " + (cls || ""); };
+const pairId = (a, b) => [a, b].sort().join("_");
+const fmtTime = d => d.toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit", hour12: false });
+const fmtDay = d => d.toLocaleDateString("zh-TW", { month: "long", day: "numeric", weekday: "short" });
+
+function item(key, label, sub, icon, onClick) {
+  const b = document.createElement("button"); b.type = "button"; b.className = "item"; b.dataset.key = key;
+  const t = document.createElement("span"); t.style.flex = "1";
+  t.append(label); if (sub) { const s = document.createElement("small"); s.textContent = sub; t.appendChild(s); }
+  b.append(icon, t); b.onclick = onClick; return b;
+}
+function markCurrent() {
+  document.querySelectorAll(".item").forEach(b => b.setAttribute("aria-current", cur && b.dataset.key === cur.key ? "true" : "false"));
+}
+
+// 公開討論室
+$("rooms").replaceChildren(...ROOMS.map(r => {
+  const ic = document.createElement("span"); ic.className = "ic"; ic.textContent = r.ic;
+  return item("room:" + r.id, r.name, r.sub, ic, () => openRoom({ key: "room:" + r.id, title: r.name, sub: r.sub, path: ["rooms", r.id, "messages"] }));
+}));
+
+function openRoom(r) {
+  cur = r; markCurrent();
+  document.body.classList.add("inroom");
+  $("rTitle").textContent = r.title; $("rSub").textContent = r.sub || "";
+  $("unfriend").hidden = !r.friend;
+  $("text").disabled = $("sendBtn").disabled = false;
+  $("feed").replaceChildren(Object.assign(document.createElement("div"), { className: "wait", textContent: "載入中…" }));
+  if (unsubFeed) unsubFeed();
+  const q = query(collection(db, ...r.path), orderBy("createdAt"), limitToLast(150));
+  const timer = setTimeout(() => { if (cur === r && $("feed").querySelector(".wait")) $("feed").querySelector(".wait").textContent = "連線很慢，請稍候或重新整理。"; }, 10000);
+  unsubFeed = onSnapshot(q, snap => { clearTimeout(timer); if (cur === r) render(snap.docs); },
+    e => { clearTimeout(timer); $("feed").replaceChildren(Object.assign(document.createElement("div"), { className: "wait", textContent: "讀不到訊息（" + e.code + "）。" })); });
+  try { history.replaceState(null, "", "#" + r.key.replace(":", "-")); } catch (e) {}
+}
+
+async function render(docs) {
+  const feed = $("feed"), stick = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80;
+  if (!docs.length) { feed.replaceChildren(Object.assign(document.createElement("div"), { className: "wait", textContent: "還沒有訊息，來說第一句話吧。" })); return; }
+  const ps = await Promise.all([...new Set(docs.map(d => d.data().uid))].map(async u => [u, await profile(u)]));
+  const P = Object.fromEntries(ps), out = [];
+  let lastDay = "";
+  for (const d of docs) {
+    const m = d.data(), t = m.createdAt ? m.createdAt.toDate() : new Date(), day = fmtDay(t);
+    if (day !== lastDay) { out.push(Object.assign(document.createElement("div"), { className: "day", textContent: day })); lastDay = day; }
+    const mine = m.uid === me.uid, p = P[m.uid] || {};
+    const row = document.createElement("div"); row.className = "m" + (mine ? " mine" : "");
+    const b = document.createElement("div"); b.className = "b";
+    const h = document.createElement("div"); h.className = "h";
+    const nm = document.createElement("b"); nm.textContent = mine ? "我" : (p.name || "會員");
+    const tm = document.createElement("span"); tm.textContent = m.createdAt ? fmtTime(t) : "傳送中…";
+    h.append(nm, tm);
+    if (mine) { const x = document.createElement("button"); x.type = "button"; x.className = "link"; x.textContent = "刪除";
+      x.onclick = () => { if (x.dataset.sure) deleteDoc(d.ref).catch(e => alertMsg("刪除失敗：" + e.code)); else { x.dataset.sure = 1; x.textContent = "確定刪除？"; } }; h.appendChild(x); }
+    const tx = document.createElement("div"); tx.className = "t"; tx.textContent = m.text;
+    b.append(h, tx); row.append(avatar(p, 32), b); out.push(row);
+  }
+  feed.replaceChildren(...out);
+  if (stick || out.length < 30) feed.scrollTop = feed.scrollHeight;
+}
+const alertMsg = t => { const d = document.createElement("div"); d.className = "toast"; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 4000); };
+
+// 送出訊息
+async function send() {
+  const t = $("text").value.trim();
+  if (!t || !cur) return;
+  $("text").value = "";
+  try { await addDoc(collection(db, ...cur.path), { uid: me.uid, text: t.slice(0, 1000), createdAt: serverTimestamp() }); }
+  catch (e) { $("text").value = t; alertMsg("送不出去（" + e.code + "）"); }
+}
+$("sendForm").onsubmit = e => { e.preventDefault(); send(); };
+$("text").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
+$("back").onclick = () => { document.body.classList.remove("inroom"); };
+
+// 好友
+$("copyCode").onclick = async () => {
+  try { await navigator.clipboard.writeText($("myCode").textContent); $("copyCode").textContent = "已複製"; setTimeout(() => $("copyCode").textContent = "複製", 1500); }
+  catch (e) { alertMsg("請手動複製：" + $("myCode").textContent); }
+};
+
+$("addForm").onsubmit = async e => {
+  e.preventDefault();
+  const code = $("addCode").value.trim().toUpperCase();
+  if (!/^[A-Z0-9]{6}$/.test(code)) return say("代碼是 6 個英文或數字。", "err");
+  say("查詢中…");
+  try {
+    const c = await getDoc(doc(db, "codes", code));
+    if (!c.exists()) return say("找不到這個代碼。", "err");
+    const other = c.data().uid;
+    if (other === me.uid) return say("這是你自己的代碼。", "err");
+    if (friends.has(other)) return say("你們已經是好友了。", "ok");
+    const back = await getDoc(doc(db, "friendRequests", other + "_" + me.uid));
+    if (back.exists()) { await updateDoc(back.ref, { status: "accepted" }); $("addCode").value = ""; return say("對方也邀請過你，已經成為好友。", "ok"); }
+    const mine = await getDoc(doc(db, "friendRequests", me.uid + "_" + other));
+    if (mine.exists()) return say("已經送過邀請，等對方接受。", "ok");
+    await setDoc(doc(db, "friendRequests", me.uid + "_" + other), { from: me.uid, to: other, status: "pending", createdAt: serverTimestamp() });
+    const p = await profile(other);
+    $("addCode").value = ""; say("已送出邀請給 " + (p.name || "對方") + "。", "ok");
+  } catch (e) { say("失敗了（" + e.code + "）。", "err"); }
+};
+
+function reqRow(uid, buttons) {
+  const row = document.createElement("div"); row.className = "req";
+  const n = document.createElement("span"); n.className = "n"; n.textContent = "…";
+  profile(uid).then(p => { n.textContent = p.name || "會員"; row.prepend(avatar(p, 28)); });
+  row.append(n, ...buttons); return row;
+}
+function mkBtn(t, cls, fn) { const b = document.createElement("button"); b.type = "button"; b.textContent = t; if (cls) b.className = cls; b.onclick = fn; return b; }
+
+function watchFriends() {
+  const sets = { a: [], b: [] };
+  const draw = async () => {
+    friends.clear();
+    for (const d of [...sets.a, ...sets.b]) { const x = d.data(); friends.set(x.from === me.uid ? x.to : x.from, d.id); }
+    const box = $("friends");
+    if (!friends.size) { box.innerHTML = '<p class="empty">還沒有好友。</p>'; return; }
+    const rows = await Promise.all([...friends].map(async ([uid, rid]) => {
+      const p = await profile(uid), key = "dm:" + pairId(me.uid, uid);
+      return item(key, p.name || "會員", "私訊", avatar(p, 28), () => openRoom({ key, title: p.name || "會員", sub: "私訊・只有你們兩個看得到", path: ["dms", pairId(me.uid, uid), "messages"], friend: { uid, rid } }));
+    }));
+    box.replaceChildren(...rows); markCurrent();
+    if (cur && cur.friend && !friends.has(cur.friend.uid)) { if (unsubFeed) unsubFeed(); openRoom({ key: "room:lobby", title: "大廳", sub: ROOMS[0].sub, path: ["rooms", "lobby", "messages"] }); }
+  };
+  const F = collection(db, "friendRequests");
+  onSnapshot(query(F, where("from", "==", me.uid), where("status", "==", "accepted")), s => { sets.a = s.docs; draw(); });
+  onSnapshot(query(F, where("to", "==", me.uid), where("status", "==", "accepted")), s => { sets.b = s.docs; draw(); });
+  onSnapshot(query(F, where("to", "==", me.uid), where("status", "==", "pending")), s => {
+    $("inBox").hidden = !s.size;
+    $("incoming").replaceChildren(...s.docs.map(d => reqRow(d.data().from, [
+      mkBtn("接受", "primary", () => updateDoc(d.ref, { status: "accepted" }).catch(e => alertMsg("失敗：" + e.code))),
+      mkBtn("拒絕", "", () => deleteDoc(d.ref).catch(e => alertMsg("失敗：" + e.code)))
+    ])));
+  });
+  onSnapshot(query(F, where("from", "==", me.uid), where("status", "==", "pending")), s => {
+    $("outBox").hidden = !s.size;
+    $("outgoing").replaceChildren(...s.docs.map(d => reqRow(d.data().to, [mkBtn("取消", "", () => deleteDoc(d.ref).catch(e => alertMsg("失敗：" + e.code)))])));
+  });
+}
+
+$("unfriend").onclick = async () => {
+  const b = $("unfriend");
+  if (!cur || !cur.friend) return;
+  if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "確定刪除這位好友？"; setTimeout(() => { delete b.dataset.sure; b.textContent = "刪除好友"; }, 4000); return; }
+  try { await deleteDoc(doc(db, "friendRequests", cur.friend.rid)); } catch (e) { alertMsg("失敗：" + e.code); }
+};
+
+onUser((u, p) => {
+  if (!u) { location.replace("index.html"); return; }
+  me = u; userChip($("meBox"), u, p);
+  $("myCode").textContent = (p && p.code) || "------";
+  watchFriends();
+  const h = location.hash.slice(1), r = ROOMS.find(x => "room-" + x.id === h) || ROOMS[0];
+  openRoom({ key: "room:" + r.id, title: r.name, sub: r.sub, path: ["rooms", r.id, "messages"] });
+  if (matchMedia("(max-width:760px)").matches && !h) document.body.classList.remove("inroom");
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GC 足跡實驗室｜新手教學</title>
+<link rel="stylesheet" href="css/common.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;700;900&display=swap">
+<style>
+/* VOICE：耐心的老師，像一本印得很好的入門手冊
+   IDEA：交易所的成交紀錄本，一章一章翻開
+   PICTURE：每章一個可以動手玩的圖：K 棒、買賣力道、footprint、成交量分布
+   COLOUR and TYPE：沿用實驗室的紙白底、金色重點，紅綠只表示買賣；Noto Sans TC＋IBM Plex Mono
+   LAYOUT：左邊章節目錄（窄螢幕變成上方橫列），右邊一章一個區塊，最後是小測驗和進入實驗室 */
+:root{color-scheme:light;
+  --bg:#f4f2ec;--panel:#fffdf8;--sunk:#f8f6f0;--ink:#1d2026;--muted:#6a665d;--line:#d9d3c6;
+  --accent:#a8771f;--soft:rgba(168,119,31,.14);--up:#1c9566;--down:#d1453b;--focus:#2b66c9;--vwap:#6a4fc9;
+  --buy:28,149,102;--sell:209,69,59;
+  --f-body:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;
+  --bg:#131519;--panel:#1a1d22;--sunk:#16181c;--ink:#e7e3da;--muted:#9c978c;--line:#343840;
+  --accent:#d8a849;--soft:rgba(216,168,73,.14);--up:#3cc28b;--down:#ef6a5f;--focus:#6aa1ff;--vwap:#a58cff;
+  --buy:60,194,139;--sell:239,106,95}}
+:root[data-theme=dark]{color-scheme:dark;
+  --bg:#131519;--panel:#1a1d22;--sunk:#16181c;--ink:#e7e3da;--muted:#9c978c;--line:#343840;
+  --accent:#d8a849;--soft:rgba(216,168,73,.14);--up:#3cc28b;--down:#ef6a5f;--focus:#6aa1ff;--vwap:#a58cff;
+  --buy:60,194,139;--sell:239,106,95}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+#gate{position:fixed;inset:0;z-index:40;background:var(--bg);display:grid;place-items:center;color:var(--muted)}
+html{scroll-padding-top:72px;scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.75 var(--f-body);overflow-x:clip}
+a{color:var(--accent)}
+code,.mono{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
+code{font-size:.9em;background:var(--sunk);border:1px solid var(--line);border-radius:4px;padding:0 4px;overflow-wrap:anywhere}
+button{font:inherit;font-size:15px;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 14px;min-height:44px;cursor:pointer}
+button:hover{border-color:var(--muted)}
+button[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);font-weight:700}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--accent);min-height:44px}
+
+/* 頂列 */
+.top{position:sticky;top:0;z-index:5;background:var(--panel);border-bottom:1px solid var(--line)}
+.topin{max-width:1240px;margin:0 auto;padding:10px max(5vw,16px);display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;justify-content:space-between}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink)}
+.mark{width:34px;height:34px;border-radius:7px;background:var(--accent);color:var(--panel);display:grid;place-items:center;font:600 14px var(--f-mono)}
+.brand b{font-size:17px;letter-spacing:.04em}
+nav.site{display:flex;flex-wrap:wrap;gap:6px}
+nav.site a{text-decoration:none;color:var(--muted);padding:8px 12px;border-radius:8px;min-height:44px;display:inline-flex;align-items:center}
+nav.site a[aria-current=page]{color:var(--ink);background:var(--soft);font-weight:700}
+nav.site a:hover{color:var(--ink)}
+
+/* 開頭 */
+.hero{background:var(--panel);border-bottom:1px solid var(--line)}
+.heroin{max-width:1240px;margin:0 auto;padding:clamp(28px,5vw,64px) max(5vw,16px);display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:center}
+.hero h1{font-size:clamp(32px,5vw,50px);line-height:1.1;margin:0 0 14px;text-wrap:balance;font-weight:900}
+.hero p{margin:0 0 12px;max-width:34em;color:var(--muted)}
+.path{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:20px}
+.path a{display:block;text-decoration:none;color:var(--ink);background:var(--sunk);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:14px;line-height:1.4}
+.path a span{display:block;color:var(--accent);font:600 13px var(--f-mono)}
+.heropic{background:var(--sunk);border:1px solid var(--line);border-radius:14px;aspect-ratio:4/3;position:relative;overflow:hidden}
+.heropic svg{position:absolute;inset:0;width:100%;height:100%}
+
+/* 主體 */
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(5vw,16px);display:grid;grid-template-columns:200px minmax(0,1fr);gap:40px}
+.toc{position:sticky;top:76px;align-self:start;padding:28px 0;display:grid;gap:2px}
+.toc a{text-decoration:none;color:var(--muted);font-size:14px;padding:7px 10px;border-radius:6px;border-left:2px solid transparent}
+.toc a.on{color:var(--ink);border-left-color:var(--accent);background:var(--soft)}
+main{padding:28px 0 64px;display:grid;gap:28px}
+section.ch{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:clamp(20px,3vw,36px)}
+.ch h2{font-size:clamp(24px,3vw,32px);line-height:1.2;margin:0 0 6px;text-wrap:balance}
+.ch .n{font:600 14px var(--f-mono);color:var(--accent);margin:0 0 4px}
+.ch h3{font-size:18px;margin:22px 0 6px}
+.ch p{margin:8px 0;max-width:42em}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;align-items:start;margin-top:14px}
+.fig{background:var(--sunk);border:1px solid var(--line);border-radius:10px;padding:14px}
+.fig svg{display:block;width:100%;height:auto}
+.cap{font-size:13px;color:var(--muted);margin-top:8px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.note{background:var(--soft);border-radius:10px;padding:12px 16px;margin:14px 0 0;max-width:46em}
+.note b{color:var(--accent)}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+th{color:var(--muted);font-weight:500;font-size:14px}
+td.num,th.num{text-align:right;font-family:var(--f-mono);white-space:nowrap}
+.scroll{overflow-x:auto}
+
+/* delta 練習 */
+.meter{display:grid;gap:10px}
+.bar{height:30px;border-radius:6px;display:flex;overflow:hidden;border:1px solid var(--line)}
+.bar i{display:block;height:100%;transition:width .25s}
+.readout{display:flex;flex-wrap:wrap;gap:8px 22px;font-size:15px}
+.readout b{font:600 22px var(--f-mono)}
+.verdict{font-weight:700}
+
+/* footprint 示意 */
+.fp{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr);font:14px var(--f-mono);border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--panel)}
+.fp div{padding:5px 10px;border-bottom:1px solid var(--line);cursor:pointer}
+.fp .p{color:var(--muted);background:var(--sunk)}
+.fp .s{text-align:right}
+.fp .poc{outline:2px solid var(--accent);outline-offset:-2px}
+.fp .hd{font:500 13px var(--f-body);color:var(--muted);cursor:default;background:var(--sunk)}
+.fp .sel{font-weight:700}
+#fpInfo{min-height:4.5em}
+
+/* 成交量分布 */
+.vp{display:grid;gap:3px;font:13px var(--f-mono)}
+.vp .r{display:grid;grid-template-columns:5.5em minmax(0,1fr) 5em;gap:8px;align-items:center}
+.vp .r i{display:block;height:16px;border-radius:3px;background:var(--line)}
+.vp .r.va i{background:var(--accent);opacity:.55}
+.vp .r.pc i{background:var(--accent);opacity:1}
+.vp .t{color:var(--muted);font-family:var(--f-body)}
+
+/* 測驗 */
+.q{border-top:1px solid var(--line);padding:16px 0}
+.q:first-of-type{border-top:0}
+.q p{font-weight:700;margin:0 0 8px}
+.opts{display:grid;gap:6px}
+.opts button{text-align:left;width:100%}
+.opts button.right{border-color:var(--up);background:rgba(var(--buy),.10)}
+.opts button.wrong{border-color:var(--down);background:rgba(var(--sell),.10)}
+.fb{margin-top:6px;color:var(--muted);font-size:15px}
+#score{font-weight:700}
+.cta{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;background:var(--ink);color:var(--bg);border-radius:14px;padding:clamp(20px,3vw,32px)}
+.cta h2{margin:0;font-size:clamp(22px,3vw,30px);line-height:1.2}
+.cta p{margin:6px 0 0;opacity:.8}
+.cta .gbtn{font-size:16px}.cta a{background:var(--accent);color:#fff;text-decoration:none;font-weight:700;border-radius:10px;padding:12px 20px;min-height:44px;display:inline-flex;align-items:center}
+footer{border-top:1px solid var(--line);color:var(--muted);font-size:13px}
+footer div{max-width:1240px;margin:0 auto;padding:20px max(5vw,16px)}
+
+@media (max-width:900px){
+  .wrap{grid-template-columns:minmax(0,1fr);gap:0}
+  .toc{position:static;display:flex;overflow-x:auto;gap:4px;padding:16px 0 0}
+  .toc a{flex:none;border-left:0;border-bottom:2px solid transparent;border-radius:6px 6px 0 0}
+  .toc a.on{border-bottom-color:var(--accent)}
+  .heroin,.two{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:600px){.path{grid-template-columns:repeat(2,minmax(0,1fr))}body{font-size:16px}}
+</style>
+</head>
+<body>
+<div id="gate" hidden>載入中…</div>
+<script>try{if(localStorage.getItem("gc.signedIn")==="1"&&!/[?&]tour=1/.test(location.search))document.getElementById("gate").hidden=false}catch(e){}</script>
+
+<header class="top"><div class="topin">
+  <a class="brand" href="index.html?tour=1"><span class="mark" aria-hidden="true">GC</span><b>GC 足跡實驗室</b></a>
+  <nav class="site" aria-label="網站">
+    <a href="index.html?tour=1" aria-current="page">新手教學</a>
+    <a href="lab.html">實驗室</a>
+    <a href="chat.html">討論室</a>
+  </nav>
+  <div id="meBox"><button class="gbtn" data-login type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9 3.5l6.7-6.7C35.6 2.4 30.2 0 24 0 14.6 0 6.6 5.4 2.6 13.3l7.8 6C12.3 13.6 17.6 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z"/><path fill="#FBBC05" d="M10.4 28.7c-.5-1.4-.8-3-.8-4.7s.3-3.3.8-4.7l-7.8-6C.9 16.6 0 20.2 0 24s.9 7.4 2.6 10.7l7.8-6z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.8 2.3-8.4 2.3-6.4 0-11.7-4.1-13.6-9.8l-7.8 6C6.6 42.6 14.6 48 24 48z"/></svg>用 Google 登入</button></div>
+</div></header>
+
+<div class="hero"><div class="heroin">
+  <div>
+    <h1>看懂每一根 K 棒裡，誰在買、誰在賣</h1>
+    <p>這份教學從零開始，帶你認識黃金期貨、K 棒、主動買賣、footprint 和回測。每一章都有可以動手玩的圖，看完大約 20 分鐘。</p>
+    <p>學完之後，你可以到實驗室用真實的交易所成交資料，自己驗證交易想法，而不是只聽別人說。</p>
+    <div class="path">
+      <a href="#c1"><span>第 1 章</span>什麼是期貨</a>
+      <a href="#c2"><span>第 2 章</span>K 棒</a>
+      <a href="#c4"><span>第 4 章</span>footprint</a>
+      <a href="#c6"><span>第 6 章</span>回測與陷阱</a>
+    </div>
+  </div>
+  <div class="heropic" aria-hidden="true"><svg id="heroSvg" viewBox="0 0 400 300"></svg></div>
+</div></div>
+
+<div class="wrap">
+  <nav class="toc" id="toc" aria-label="章節">
+    <a href="#c1">1. 什麼是期貨</a>
+    <a href="#c2">2. K 棒</a>
+    <a href="#c3">3. 主動買賣與 delta</a>
+    <a href="#c4">4. footprint</a>
+    <a href="#c5">5. 成交量分布與關卡</a>
+    <a href="#c6">6. 回測與陷阱</a>
+    <a href="#c7">7. 小測驗</a>
+  </nav>
+
+  <main>
+    <section class="ch" id="c1">
+      <p class="n">第 1 章</p>
+      <h2>期貨是約定未來用某個價格買賣</h2>
+      <p>期貨是一種合約：買賣雙方約定在未來某天，用現在談好的價格交易某樣東西。實際上大部分人不會等到交貨，而是在中途平倉，賺或賠的就是價格的差。</p>
+      <p>這個網站用的是美國 CME 集團 COMEX 交易所的<b>黃金期貨（代號 GC）</b>，是全世界交易量最大的黃金市場之一。</p>
+      <div class="scroll"><table>
+        <thead><tr><th>合約</th><th>一口代表</th><th class="num">最小跳動</th><th class="num">跳一格賺賠</th></tr></thead>
+        <tbody>
+          <tr><td>GC 黃金期貨</td><td>100 盎司黃金</td><td class="num">0.1 美元</td><td class="num">10 美元</td></tr>
+          <tr><td>MGC 微型黃金</td><td>10 盎司黃金</td><td class="num">0.1 美元</td><td class="num">1 美元</td></tr>
+        </tbody>
+      </table></div>
+      <p class="note"><b>為什麼要先懂這個？</b>期貨有槓桿，只要付一小部分保證金就能交易整口合約，賺賠都會放大。實驗室的回測都用一口 MGC 計算，讓數字比較貼近一般人能承受的規模。</p>
+    </section>
+
+    <section class="ch" id="c2">
+      <p class="n">第 2 章</p>
+      <h2>一根 K 棒記下一段時間的四個價格</h2>
+      <p>K 棒把一段時間（例如 5 分鐘）裡的價格濃縮成一個圖形：<b>開盤價、最高價、最低價、收盤價</b>。中間粗的部分叫「實體」，上下細線叫「影線」。</p>
+      <div class="two">
+        <div class="fig">
+          <div class="btns" role="group" aria-label="K 棒種類">
+            <button id="kUp" aria-pressed="true">上漲 K 棒</button>
+            <button id="kDn" aria-pressed="false">下跌 K 棒</button>
+          </div>
+          <svg id="kSvg" viewBox="0 0 360 280" role="img" aria-label="K 棒結構圖"></svg>
+        </div>
+        <div>
+          <h3>怎麼看</h3>
+          <p id="kText"></p>
+          <h3>影線代表什麼</h3>
+          <p>上影線長，表示價格曾經衝上去，但被賣回來；下影線長，表示曾經跌下去，但被買回來。可是 K 棒只告訴你<b>價格去過哪裡</b>，沒告訴你<b>是誰推的、推了多少量</b>。這就是下一章要補的。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="ch" id="c3">
+      <p class="n">第 3 章</p>
+      <h2>主動買和主動賣，看出誰比較急</h2>
+      <p>每一筆成交都有一個買方和一個賣方。差別在<b>誰主動</b>：願意直接用對方開的價格成交的人，就是比較急的一方。</p>
+      <ul>
+        <li><b>主動買</b>：買方直接用賣方的報價買進，常推動價格往上。</li>
+        <li><b>主動賣</b>：賣方直接用買方的報價賣出，常推動價格往下。</li>
+        <li><b>delta = 主動買 − 主動賣</b>。正的表示買方比較急，負的表示賣方比較急。</li>
+      </ul>
+      <div class="fig meter" style="margin-top:14px">
+        <label>主動買：<b class="mono" id="vBuy"></b> 口<input type="range" id="sBuy" min="0" max="1000" step="10" value="620"></label>
+        <label>主動賣：<b class="mono" id="vSell"></b> 口<input type="range" id="sSell" min="0" max="1000" step="10" value="380"></label>
+        <div class="bar" aria-hidden="true"><i id="bBuy" style="background:rgb(var(--buy))"></i><i id="bSell" style="background:rgb(var(--sell))"></i></div>
+        <div class="readout" aria-live="polite">
+          <span>成交量 <b id="oVol"></b></span>
+          <span>delta <b id="oDelta"></b></span>
+          <span class="verdict" id="oText"></span>
+        </div>
+      </div>
+      <p class="note"><b>試試看：</b>把主動買拉高，但想像這根 K 棒最後是收跌的。買方很急、價格卻上不去，代表上面有人在大量掛單「吸收」買盤。這種「力道和結果不一致」的情況，就是訂單流分析在找的東西。</p>
+    </section>
+
+    <section class="ch" id="c4">
+      <p class="n">第 4 章</p>
+      <h2>footprint 把 K 棒切開，每個價格都看得到</h2>
+      <p>footprint 把一根 K 棒裡的成交，按照價格一格一格列出來。每一格左邊是主動賣、右邊是主動買。這樣就能看到：在哪個價格量最大、買賣在哪裡最不平衡。</p>
+      <div class="two">
+        <div>
+          <div class="fp" id="fp" role="grid" aria-label="footprint 示意"></div>
+          <p class="cap">示意數字，不是真實行情。金框是這根 K 棒成交量最大的價格（POC）。點任一格看說明。</p>
+        </div>
+        <div>
+          <h3>怎麼讀</h3>
+          <p id="fpInfo" aria-live="polite">點左邊任一格。</p>
+          <p>這根 K 棒最上面幾格買方很多，但最下面幾格賣方更多，而且收在偏下方，整根 delta 是 <b class="mono" id="fpDelta"></b>。在實驗室把圖放大，K 棒就會自動變成這種格子，最細到每 0.1 美元一格。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="ch" id="c5">
+      <p class="n">第 5 章</p>
+      <h2>成交量分布和關卡，找出市場在意的價格</h2>
+      <p>把一整天每個價格的成交量加起來，橫著畫，就是<b>成交量分布</b>。量最大的價格叫 <b>POC</b>；包含全天約 70% 成交量的範圍叫<b>價值區</b>，上緣是 <b>VAH</b>、下緣是 <b>VAL</b>。</p>
+      <div class="two">
+        <div class="fig"><div class="vp" id="vp"></div><p class="cap">示意數字。深金色是 POC，淺金色是價值區。</p></div>
+        <div>
+          <h3>實驗室用的 10 個關卡</h3>
+          <div class="scroll"><table>
+            <tbody>
+              <tr><td>前一天</td><td>POC、VAH、VAL、最高、最低</td></tr>
+              <tr><td>當天到目前</td><td>POC、VAH、VAL</td></tr>
+              <tr><td>開盤第一小時</td><td>最高、最低（IB）</td></tr>
+            </tbody>
+          </table></div>
+          <p><b style="color:var(--vwap)">VWAP</b> 是成交量加權的平均價，可以想成「今天大家平均買在哪裡」。很多機構用它衡量自己買得好不好，所以價格常在它附近有反應。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="ch" id="c6">
+      <p class="n">第 6 章</p>
+      <h2>回測：先用過去的資料驗證，再談賺錢</h2>
+      <p>回測就是把一套交易規則寫成程式，丟進過去的資料跑一遍，看它照規則交易的話會賺還是賠。這比看幾張「成功案例」的圖可靠得多，因為每一筆都算進去了，包括賠錢的。</p>
+      <h3>三個最常見的陷阱</h3>
+      <div class="scroll"><table>
+        <thead><tr><th>陷阱</th><th>是什麼</th><th>實驗室怎麼避免</th></tr></thead>
+        <tbody>
+          <tr><td>偷看未來</td><td>用了當下其實還不知道的資料，例如用這根 K 棒的收盤價在這根 K 棒開盤時下單。</td><td>所有單都在<b>下一根開盤</b>成交。</td></tr>
+          <tr><td>過度擬合</td><td>參數一直調到過去的資料剛好很漂亮，換一段時間就失靈。</td><td>保留一段沒看過的資料，最後才拿來測一次。</td></tr>
+          <tr><td>忽略成本</td><td>沒算手續費和滑價，紙上賺錢、實際賠錢。</td><td>結果用每口實際損益計算。</td></tr>
+        </tbody>
+      </table></div>
+      <p class="note"><b>一個真實的例子：</b>網路上常見的「關卡吸收」做法，我們寫成規則後用 2025 年整年資料回測，共 3,825 筆交易，合計<b style="color:var(--down)">虧損 7,264 美元</b>。聽起來有道理的說法，不一定經得起驗證。這正是這個網站想讓每個人都能自己做的事。</p>
+    </section>
+
+    <section class="ch" id="c7">
+      <p class="n">第 7 章</p>
+      <h2>小測驗</h2>
+      <p>答對 <span id="score">0</span> / 4 題。</p>
+      <div id="quiz"></div>
+    </section>
+
+    <div class="cta">
+      <div>
+        <h2>準備好了，去看真實資料</h2>
+        <p>用 Google 帳號登入後，就能使用實驗室：2025 年起的 COMEX 黃金逐筆資料，可以看 footprint、寫指標、跑回測。還可以進討論室，和同學、好友一起討論。</p>
+      </div>
+      <div id="ctaBox"><button class="gbtn" data-login type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9 3.5l6.7-6.7C35.6 2.4 30.2 0 24 0 14.6 0 6.6 5.4 2.6 13.3l7.8 6C12.3 13.6 17.6 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z"/><path fill="#FBBC05" d="M10.4 28.7c-.5-1.4-.8-3-.8-4.7s.3-3.3.8-4.7l-7.8-6C.9 16.6 0 20.2 0 24s.9 7.4 2.6 10.7l7.8-6z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.8 2.3-8.4 2.3-6.4 0-11.7-4.1-13.6-9.8l-7.8 6C6.6 42.6 14.6 48 24 48z"/></svg>用 Google 登入，進入實驗室</button></div>
+    </div>
+  </main>
+</div>
+
+<footer><div>GC 足跡實驗室・新手教學。本網站僅供學習與研究，不構成任何投資建議。</div></footer>
+
+<script>
+{
+  const $ = id => document.getElementById(id);
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+  // 開頭的圖：一串 K 棒，其中一根放大成 footprint
+  const hero = () => {
+    const up = css('--up'), dn = css('--down'), ac = css('--accent'), ln = css('--line'), mu = css('--muted');
+    const c = [[60,150,120,170,100],[90,120,140,160,110],[120,140,95,150,85],[150,95,110,125,80],[180,110,70,115,60],[210,70,90,100,55]];
+    let s = '';
+    for (const [x,o,cl,lo,hi] of c) {
+      const col = cl < o ? up : dn;
+      s += `<line x1="${x}" x2="${x}" y1="${hi}" y2="${lo}" stroke="${col}" stroke-width="2"/>`;
+      s += `<rect x="${x-9}" y="${Math.min(o,cl)}" width="18" height="${Math.max(3,Math.abs(o-cl))}" rx="2" fill="${col}"/>`;
+    }
+    s += `<path d="M219 62 L262 40 M219 98 L262 262" stroke="${ac}" stroke-dasharray="4 4"/>`;
+    const rows = [[12,30],[25,48],[40,95],[88,120],[130,70],[95,40],[60,15],[20,5]];
+    rows.forEach(([se,b],i) => {
+      const y = 40 + i*28;
+      s += `<rect x="262" y="${y}" width="56" height="26" fill="${dn}" fill-opacity="${.12+se/150*.6}"/>`;
+      s += `<rect x="320" y="${y}" width="56" height="26" fill="${up}" fill-opacity="${.12+b/150*.6}"/>`;
+      s += `<text x="310" y="${y+18}" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="13" fill="currentColor">${se}</text>`;
+      s += `<text x="328" y="${y+18}" font-family="IBM Plex Mono,monospace" font-size="13" fill="currentColor">${b}</text>`;
+    });
+    s += `<rect x="262" y="124" width="114" height="26" fill="none" stroke="${ac}" stroke-width="2.5"/>`;
+    s += `<line x1="30" x2="240" y1="276" y2="276" stroke="${ln}"/><text x="30" y="294" font-size="12" fill="${mu}">5 分 K</text><text x="262" y="290" font-size="12" fill="${mu}">footprint</text>`;
+    $('heroSvg').innerHTML = s; $('heroSvg').style.color = css('--ink');
+  };
+
+  // 第 2 章：K 棒結構
+  let kUp = true;
+  const kDraw = () => {
+    const col = kUp ? css('--up') : css('--down'), mu = css('--muted'), ink = css('--ink');
+    const top = 90, bot = 190, oy = kUp ? bot : top, cy = kUp ? top : bot;
+    const lab = (y, t) => `<line x1="160" x2="214" y1="${y}" y2="${y}" stroke="${mu}" stroke-dasharray="3 3"/><text x="222" y="${y+5}" font-size="15" fill="${ink}">${t}</text>`;
+    $('kSvg').innerHTML =
+      `<line x1="120" x2="120" y1="30" y2="250" stroke="${col}" stroke-width="3"/>` +
+      `<rect x="92" y="${top}" width="56" height="${bot-top}" rx="3" fill="${col}"/>` +
+      lab(30,'最高價') + lab(oy,'開盤價') + lab(cy,'收盤價') + lab(250,'最低價') +
+      `<text x="40" y="64" font-size="13" fill="${mu}">上影線</text><text x="40" y="${(top+bot)/2+5}" font-size="13" fill="${mu}">實體</text><text x="40" y="226" font-size="13" fill="${mu}">下影線</text>`;
+    $('kText').innerHTML = kUp
+      ? '<b style="color:var(--up)">綠色</b>表示收盤比開盤高：這段時間價格漲了。實體下緣是開盤價，上緣是收盤價。'
+      : '<b style="color:var(--down)">紅色</b>表示收盤比開盤低：這段時間價格跌了。實體上緣是開盤價，下緣是收盤價。';
+    $('kUp').setAttribute('aria-pressed', kUp); $('kDn').setAttribute('aria-pressed', !kUp);
+  };
+  $('kUp').onclick = () => { kUp = true; kDraw(); };
+  $('kDn').onclick = () => { kUp = false; kDraw(); };
+
+  // 第 3 章：delta
+  const dUpd = () => {
+    const b = +$('sBuy').value, s = +$('sSell').value, v = b + s, d = b - s;
+    $('vBuy').textContent = b; $('vSell').textContent = s;
+    $('bBuy').style.width = v ? (b/v*100)+'%' : '50%'; $('bSell').style.width = v ? (s/v*100)+'%' : '50%';
+    $('oVol').textContent = v; $('oDelta').textContent = (d > 0 ? '+' : '') + d;
+    $('oDelta').style.color = d > 0 ? 'var(--up)' : d < 0 ? 'var(--down)' : 'var(--ink)';
+    const r = v ? Math.abs(d)/v : 0;
+    $('oText').textContent = v === 0 ? '沒有成交' : r < .1 ? '買賣差不多，雙方勢均力敵' : (d > 0 ? '買方比較急' : '賣方比較急') + (r > .4 ? '，而且差很多' : '');
+  };
+  $('sBuy').oninput = dUpd; $('sSell').oninput = dUpd;
+
+  // 第 4 章：footprint
+  const FP = [[4050.7,12,30],[4050.6,25,48],[4050.5,40,95],[4050.4,88,120],[4050.3,130,70],[4050.2,95,40],[4050.1,60,15],[4050.0,20,5]];
+  const pocI = FP.reduce((m,r,i,a) => r[1]+r[2] > a[m][1]+a[m][2] ? i : m, 0);
+  const tB = FP.reduce((a,r) => a+r[2], 0), tS = FP.reduce((a,r) => a+r[1], 0);
+  $('fpDelta').textContent = (tB - tS > 0 ? '+' : '') + (tB - tS);
+  $('fpDelta').style.color = tB - tS < 0 ? 'var(--down)' : 'var(--up)';
+  const mx = Math.max(...FP.flatMap(r => [r[1], r[2]]));
+  let fh = '<div class="hd">價格</div><div class="hd s">主動賣</div><div class="hd">主動買</div>';
+  FP.forEach(([p,s,b],i) => {
+    const c = i === pocI ? ' poc' : '';
+    fh += `<div class="p${c}" data-i="${i}" tabindex="0" role="gridcell">${p.toFixed(1)}</div>` +
+      `<div class="s${c}" data-i="${i}" role="gridcell" style="background:rgba(var(--sell),${.06+s/mx*.5})">${s}</div>` +
+      `<div class="${c.trim()}" data-i="${i}" role="gridcell" style="background:rgba(var(--buy),${.06+b/mx*.5})">${b}</div>`;
+  });
+  $('fp').innerHTML = fh;
+  const fpPick = i => {
+    const [p,s,b] = FP[i], d = b - s;
+    document.querySelectorAll('#fp [data-i]').forEach(e => e.classList.toggle('sel', +e.dataset.i === i));
+    let t = `在 <b class="mono">${p.toFixed(1)}</b>：主動賣 ${s} 口、主動買 ${b} 口，這一格 delta 是 <b class="mono">${d > 0 ? '+' : ''}${d}</b>。`;
+    if (i === pocI) t += '這是整根量最大的價格（POC），雙方在這裡交手最激烈。';
+    else if (b > s * 2.5) t += '買方是賣方的兩倍以上，這叫<b>買方失衡</b>。';
+    else if (s > b * 2.5) t += '賣方是買方的兩倍以上，這叫<b>賣方失衡</b>。';
+    $('fpInfo').innerHTML = t;
+  };
+  $('fp').addEventListener('click', e => { const i = e.target.dataset.i; if (i != null) fpPick(+i); });
+  $('fp').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.i != null) fpPick(+e.target.dataset.i); });
+
+  // 第 5 章：成交量分布
+  const VP = [[4062,40],[4060,85],[4058,160],[4056,300],[4054,420],[4052,610],[4050,540],[4048,380],[4046,220],[4044,120],[4042,60]];
+  const tot = VP.reduce((a,r) => a+r[1], 0), pc = VP.reduce((m,r,i,a) => r[1] > a[m][1] ? i : m, 0);
+  let lo = pc, hi = pc, acc = VP[pc][1];
+  while (acc < tot * .7) {
+    const up = hi > 0 ? VP[hi-1][1] : -1, dn = lo < VP.length-1 ? VP[lo+1][1] : -1;
+    if (up >= dn) acc += VP[--hi][1]; else acc += VP[++lo][1];
+  }
+  const vmx = VP[pc][1];
+  $('vp').innerHTML = VP.map(([p,v],i) => {
+    const cls = i === pc ? 'pc' : (i >= hi && i <= lo ? 'va' : '');
+    const tag = i === pc ? 'POC' : i === hi ? 'VAH' : i === lo ? 'VAL' : '';
+    return `<div class="r ${cls}"><span>${p.toFixed(1)}</span><i style="width:${v/vmx*100}%"></i><span class="t">${tag}</span></div>`;
+  }).join('');
+
+  // 第 7 章：小測驗
+  const Q = [
+    ['一根綠色（上漲）K 棒，實體的上緣是什麼價格？', ['開盤價','收盤價','最高價'], 1, '上漲 K 棒收盤比開盤高，所以實體上緣是收盤價。最高價在上影線的頂端。'],
+    ['一根 K 棒主動買 800 口、主動賣 500 口，delta 是多少？', ['+300','−300','1,300'], 0, 'delta = 主動買 − 主動賣 = 800 − 500 = +300。1,300 是成交量。'],
+    ['footprint 裡的 POC 是指什麼？', ['收盤的價格','成交量最大的價格','價格最高的那格'], 1, 'POC 是成交量最大的價格，代表買賣雙方在那裡交易最多。'],
+    ['回測時用「這根 K 棒的收盤價」決定「這根 K 棒開盤」要不要買，是哪種錯誤？', ['過度擬合','忽略成本','偷看未來'], 2, '開盤時還不知道收盤價，這就是偷看未來。正確做法是收盤後才決定，下一根開盤成交。']
+  ];
+  let score = 0;
+  $('quiz').innerHTML = Q.map(([q,o],i) => `<div class="q" data-q="${i}"><p>${i+1}. ${q}</p><div class="opts">${o.map((t,j) => `<button data-j="${j}">${t}</button>`).join('')}</div><div class="fb" aria-live="polite"></div></div>`).join('');
+  $('quiz').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const box = b.closest('.q'); if (box.dataset.done) return;
+    const [, , ans, why] = Q[+box.dataset.q], j = +b.dataset.j;
+    box.dataset.done = 1;
+    box.querySelectorAll('button')[ans].classList.add('right');
+    if (j === ans) { score++; box.querySelector('.fb').textContent = '答對了。' + why; }
+    else { b.classList.add('wrong'); box.querySelector('.fb').textContent = '再想想。' + why; }
+    $('score').textContent = score;
+  });
+
+  // 目錄跟著捲動
+  const links = [...document.querySelectorAll('#toc a')];
+  const tocObs = new IntersectionObserver(es => {
+    for (const e of es) if (e.isIntersecting) links.forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + e.target.id));
+  }, { rootMargin: '-30% 0px -60% 0px' });
+  document.querySelectorAll('section.ch').forEach(s => tocObs.observe(s));
+
+  const all = () => { hero(); kDraw(); };
+  all(); dUpd(); fpPick(pocI);
+  const themeObs = new MutationObserver(all);
+  themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', all); } catch (e) {}
+}
+</script>
+<script type="module">
+import { onUser, login, userChip } from "./js/fb.js";
+const tour = /[?&]tour=1/.test(location.search);
+const toast = t => { const d = document.createElement("div"); d.className = "toast"; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 4000); };
+document.querySelectorAll("[data-login]").forEach(b => b.onclick = async () => {
+  try { await login(); } catch (e) { toast("登入失敗：" + (e.code || e.message)); }
+});
+let first = true;
+onUser((u, p) => {
+  document.getElementById("gate").hidden = true;
+  if (u && (!tour || !first)) { location.replace("lab.html"); return; }
+  first = false;
+  if (u) {
+    userChip(document.getElementById("meBox"), u, p);
+    document.getElementById("ctaBox").innerHTML = '<a href="lab.html">進入實驗室 →</a>';
+  }
+});
+</script>
+</body>
+</html>
