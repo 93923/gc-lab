@@ -452,9 +452,22 @@ footer div{max-width:1240px;margin:0 auto;padding:20px max(5vw,16px)}
 import { onUser, login, userChip } from "./js/fb.js";
 const tour = /[?&]tour=1/.test(location.search);
 const toast = t => { const d = document.createElement("div"); d.className = "toast"; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 4000); };
-document.querySelectorAll("[data-login]").forEach(b => b.onclick = async () => {
-  try { await login(); } catch (e) { toast("登入失敗：" + (e.code || e.message)); }
+const why = { "auth/unauthorized-domain": "這個網址還沒加進 Firebase 的「已授權網域」。",
+  "auth/operation-not-allowed": "Firebase 還沒啟用 Google 登入。",
+  "auth/configuration-not-found": "Firebase 還沒啟用 Google 登入。",
+  "auth/network-request-failed": "網路連不上 Google，請檢查網路。",
+  "auth/internal-error": "Google 登入發生內部錯誤，請再試一次。" };
+const note = (t, err) => document.querySelectorAll(".loginNote").forEach(n => { n.textContent = t; n.style.color = err ? "var(--down)" : ""; });
+document.querySelectorAll("[data-login]").forEach(b => {
+  const n = document.createElement("div"); n.className = "loginNote"; n.setAttribute("aria-live", "polite");
+  n.style.cssText = "font-size:13px;margin-top:6px;max-width:28em"; b.after(n);
+  b.onclick = async () => {
+    note("正在開啟 Google 登入視窗…（如果沒看到，檢查瀏覽器是否擋了彈出視窗）");
+    try { await login(); note(""); }
+    catch (e) { note("登入失敗：" + (why[e.code] || "") + "（" + (e.code || e.message) + "）", true); }
+  };
 });
+window.__loginReady = true;
 let first = true;
 onUser((u, p) => {
   document.getElementById("gate").hidden = true;
@@ -466,5 +479,6 @@ onUser((u, p) => {
   }
 });
 </script>
+<script>setTimeout(()=>{if(!window.__loginReady)document.querySelectorAll("[data-login]").forEach(b=>{const n=document.createElement("div");n.style.cssText="font-size:13px;margin-top:6px;color:var(--down)";n.textContent="登入元件沒有載入成功，請重新整理頁面。如果還是不行，可能是瀏覽器或網路擋住了 gstatic.com。";b.after(n)})},6000)</script>
 </body>
 </html>
